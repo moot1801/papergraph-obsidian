@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local environments and secrets
+.env
+.env.*
+credentials.json
+
+# PaperGraph generated state
+.papergraph/
+data/
+papers/
+
+# Personal vault input and documents
+Papers.md
+*.pdf
+
+# Obsidian local state and third-party plugin data
+.obsidian/
+.reference-map/
+
+# Operating system and editor files
+.DS_Store
+Thumbs.db
+*.swp
+*~

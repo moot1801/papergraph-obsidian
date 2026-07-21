@@ -1,0 +1,18 @@
+views:
+  - type: table
+    name: 표
+    filters:
+      and:
+        - status.containsAny("read", "reference")
+    order:
+      - file.name
+      - citation_count
+      - year
+    sort:
+      - property: year
+        direction: DESC
+      - property: citation_count
+        direction: DESC
+    columnSize:
+      file.name: 469
+      note.citation_count: 120

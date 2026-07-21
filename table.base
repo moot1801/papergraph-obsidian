@@ -1,0 +1,17 @@
+views:
+  - type: table
+    name: 표
+    filters:
+      and:
+        - status == "read"
+    order:
+      - file.name
+      - status
+      - doi
+      - citation_count
+      - authors
+      - year
+    columnSize:
+      note.citation_count: 124
+      note.authors: 754
+      note.year: 53

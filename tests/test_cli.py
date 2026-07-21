@@ -1,0 +1,88 @@
+import io
+import unittest
+from contextlib import redirect_stdout
+from unittest.mock import patch
+
+from papergraph.cli import build_parser, confirm_paper, print_api_key_selections
+from papergraph.credentials import ApiKeySelection
+from papergraph.schema import make_document
+
+
+class CliTests(unittest.TestCase):
+    def setUp(self):
+        self.paper = make_document(
+            ids={"doi": "10.1000/example"},
+            title="Full Paper Title",
+            name="Alias",
+            year=2024,
+            authors=["First Author", "Second Author"],
+            status="read",
+            sources=["openalex", "semantic-scholar"],
+        )
+
+    def test_paper_confirmation_prints_resolved_metadata(self):
+        output = io.StringIO()
+        with patch("builtins.input", return_value="n"), redirect_stdout(output):
+            accepted = confirm_paper(self.paper)
+
+        self.assertFalse(accepted)
+        text = output.getvalue()
+        self.assertIn("제목: Full Paper Title", text)
+        self.assertIn("ID: doi:10.1000/example", text)
+        self.assertIn("연도: 2024", text)
+        self.assertIn("저자: First Author, Second Author", text)
+
+    def test_yes_paper_skips_interactive_prompt(self):
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=AssertionError), redirect_stdout(output):
+            accepted = confirm_paper(self.paper, yes_paper=True)
+
+        self.assertTrue(accepted)
+        self.assertIn("논문이 맞는 것으로 확인됨", output.getvalue())
+
+    def test_add_parser_supports_yes_paper(self):
+        args = build_parser().parse_args(
+            ["add", "10.1000/example", "--yes-network", "--yes-paper"]
+        )
+        self.assertTrue(args.yes_network)
+        self.assertTrue(args.yes_paper)
+
+    def test_keys_parser_supports_profile_selection(self):
+        args = build_parser().parse_args(["keys", "use", "openalex", "lab"])
+        self.assertEqual(args.keys_command, "use")
+        self.assertEqual(args.provider, "openalex")
+        self.assertEqual(args.profile, "lab")
+
+    def test_keys_show_defaults_to_active_profile(self):
+        args = build_parser().parse_args(["keys", "show", "openalex"])
+        self.assertEqual(args.keys_command, "show")
+        self.assertEqual(args.provider, "openalex")
+        self.assertIsNone(args.profile)
+
+    def test_api_key_selection_prints_profile_without_secret(self):
+        selections = {
+            "openalex": ApiKeySelection("openalex-secret", "profile", profile="lab"),
+            "semantic-scholar": ApiKeySelection(
+                "s2-secret",
+                "environment",
+                environment_variable="SEMANTIC_SCHOLAR_API_KEY",
+            ),
+        }
+        output = io.StringIO()
+        with patch(
+            "papergraph.cli.resolve_api_key_selection",
+            side_effect=lambda provider: selections[provider],
+        ), redirect_stdout(output):
+            print_api_key_selections()
+
+        text = output.getvalue()
+        self.assertIn("OpenAlex: profile/lab", text)
+        self.assertIn(
+            "Semantic Scholar: environment/SEMANTIC_SCHOLAR_API_KEY", text
+        )
+        self.assertNotIn("openalex-secret", text)
+        self.assertNotIn("s2-secret", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

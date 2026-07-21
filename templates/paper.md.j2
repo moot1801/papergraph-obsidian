@@ -1,0 +1,67 @@
+---
+type: paper
+id: {{ id | yaml_quote }}
+doi: {{ ids.doi | yaml_quote }}
+arxiv: {{ ids.arxiv | yaml_quote }}
+openalex: {{ ids.openalex | yaml_quote }}
+semantic_scholar: {{ ids.semantic_scholar | yaml_quote }}
+title: {{ title | yaml_quote }}
+name: {{ name | yaml_quote }}
+display_name: {{ display_name | yaml_quote }}
+year: {{ year | yaml_quote }}
+citation_count: {{ citation_count | yaml_quote }}
+citation_count_source: {{ citation_count_source | yaml_quote }}
+citation_count_updated_at: {{ citation_count_updated_at | yaml_quote }}
+reference_count: {{ reference_count | yaml_quote }}
+primary_topic: {{ primary_topic | yaml_quote }}
+field: {{ field | yaml_quote }}
+publication_type: {{ publication_type | yaml_quote }}
+venue: {{ venue | yaml_quote }}
+is_open_access: {{ is_open_access | yaml_quote }}
+pdf_url: {{ pdf_url | yaml_quote }}
+is_retracted: {{ is_retracted | yaml_quote }}
+{% if authors %}
+authors:
+{% for author in authors %}
+  - {{ author | yaml_quote }}
+{% endfor %}
+{% else %}
+authors: []
+{% endif %}
+status: {{ status | yaml_quote }}
+reference_status: {{ reference_collection.status | yaml_quote }}
+---
+
+# {{ display_name }}
+
+## Title
+
+{{ title or id }}
+
+## ID
+
+{{ id }}
+
+## Year
+
+{{ year if year is not none else "Unknown" }}
+
+## Authors
+
+{% if authors %}
+{% for author in authors %}
+- {{ author }}
+{% endfor %}
+{% else %}
+_Unknown_
+{% endif %}
+
+## References
+
+{% if references %}
+{% for ref in references %}
+- [[{{ ref.note_path_without_extension }}|{{ ref.display_name }}]]
+{% endfor %}
+{% else %}
+_No references returned by configured providers._
+{% endif %}
