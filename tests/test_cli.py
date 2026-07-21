@@ -3,8 +3,14 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
-from papergraph.cli import build_parser, confirm_paper, print_api_key_selections
+from papergraph.cli import (
+    build_parser,
+    confirm_paper,
+    print_api_key_selections,
+    print_removal_plan,
+)
 from papergraph.credentials import ApiKeySelection
+from papergraph.removal import RemovalPlan
 from papergraph.schema import make_document
 
 
@@ -46,6 +52,36 @@ class CliTests(unittest.TestCase):
         )
         self.assertTrue(args.yes_network)
         self.assertTrue(args.yes_paper)
+
+    def test_remove_parser_supports_dry_run_and_yes(self):
+        args = build_parser().parse_args(
+            ["remove", "10.1000/example", "--dry-run", "--yes"]
+        )
+        self.assertTrue(args.dry_run)
+        self.assertTrue(args.yes)
+
+    def test_removal_plan_output_does_not_expose_network_operation(self):
+        plan = RemovalPlan(
+            target_id="doi:10.1000/example",
+            target_title="Paper",
+            target_name="Alias",
+            incoming_roots=["Root"],
+            removed_ids=[],
+            demoted_ids=["doi:10.1000/example"],
+            retained_reference_ids=["doi:10.1000/example"],
+            removed_edge_count=2,
+            remaining_entries=[],
+            remaining_documents=[],
+            original_ids={"doi:10.1000/example"},
+        )
+        output = io.StringIO()
+
+        with redirect_stdout(output):
+            print_removal_plan(plan)
+
+        text = output.getvalue()
+        self.assertIn("reference로 강등", text)
+        self.assertIn("외부 API 호출: 없음", text)
 
     def test_keys_parser_supports_profile_selection(self):
         args = build_parser().parse_args(["keys", "use", "openalex", "lab"])

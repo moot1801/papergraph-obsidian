@@ -6,11 +6,18 @@ from typing import Any, Callable
 
 from .graph_config import configure_graph
 from .identifiers import classify_input
-from .pipeline import parse_papers_list
+from .pipeline import format_papers_list, parse_papers_list, upsert_papers_list
 from .providers import CitationProviders, merge_document_list
+from .removal import RemovalPlan, build_removal_plan, removal_state_fingerprint
 from .renderer import PaperRenderer
-from .repository import PaperRepository
-from .schema import note_path, reference_entry, validate_document
+from .repository import PaperRepository, atomic_text
+from .schema import (
+    identity_keys,
+    note_path,
+    reference_collection,
+    reference_entry,
+    validate_document,
+)
 
 
 class PaperGraph:
@@ -97,9 +104,75 @@ class PaperGraph:
         root, references = self.prepare(identifier, name=name)
         if confirm is not None and not confirm(root):
             return None
+        source = self.repository.root / "Papers.md"
+        if source.exists():
+            parse_papers_list(source)
         self.repository.save_all([*references, root])
         paths = self.render_all()
+        upsert_papers_list(source, root)
         return root, references, paths
+
+    def validate(self, require_notes: bool = True) -> list[str]:
+        errors = self.repository.validate(require_notes=require_notes)
+        source = self.repository.root / "Papers.md"
+        if not source.exists():
+            return [*errors, f"기준 목록 없음: {source}"]
+        try:
+            entries = parse_papers_list(source)
+        except ValueError as error:
+            return [*errors, str(error)]
+
+        entry_ids = {f"{kind}:{value}" for _, kind, value in entries}
+        roots = [
+            document
+            for document in self.repository.documents()
+            if document["status"] == "read"
+        ]
+        root_keys = [identity_keys(document) for document in roots]
+        for alias, kind, value in entries:
+            paper_id = f"{kind}:{value}"
+            if not any(paper_id in keys for keys in root_keys):
+                errors.append(f"기준 목록의 루트 JSON 없음: {alias} -> {paper_id}")
+        for document, keys in zip(roots, root_keys):
+            if not entry_ids & keys:
+                errors.append(f"Papers.md 루트 누락: {document['id']}")
+        return errors
+
+    def plan_remove(self, identifier: str) -> RemovalPlan:
+        kind, normalized = self.parse_identifier(identifier)
+        errors = self.validate(require_notes=False)
+        if errors:
+            raise ValueError("제거 전 검증 실패: " + "; ".join(errors))
+        source = self.repository.root / "Papers.md"
+        return build_removal_plan(
+            self.repository.documents(),
+            parse_papers_list(source),
+            f"{kind}:{normalized}",
+        )
+
+    def apply_removal(self, plan: RemovalPlan) -> Path:
+        source = self.repository.root / "Papers.md"
+        current_documents = self.repository.documents()
+        current_entries = parse_papers_list(source)
+        current_ids = {document["id"] for document in current_documents}
+        if current_ids != plan.original_ids:
+            raise RuntimeError("제거 계획 생성 후 로컬 논문 데이터가 변경되었습니다.")
+        if plan.original_fingerprint != removal_state_fingerprint(
+            current_documents, current_entries
+        ):
+            raise RuntimeError("제거 계획 생성 후 로컬 논문 데이터가 변경되었습니다.")
+        backup = self.repository.backup_generated_state(source)
+        try:
+            atomic_text(source, format_papers_list(plan.remaining_entries))
+            self.repository.replace_all(plan.remaining_documents)
+            self.render_all()
+            errors = self.validate(require_notes=True)
+            if errors:
+                raise RuntimeError("제거 후 검증 실패: " + "; ".join(errors))
+        except Exception:
+            self.repository.restore_backup(backup, source)
+            raise
+        return backup
 
     def migrate_all(self, source: Path) -> tuple[Path, int, int]:
         entries = parse_papers_list(source)
@@ -123,6 +196,10 @@ class PaperGraph:
             all_documents.extend(references)
             roots.append(root)
         merged_references = merge_document_list(all_documents)
+        for document in merged_references:
+            document["status"] = "reference"
+            document["references"] = []
+            document["reference_collection"] = reference_collection()
         by_id = {document["id"]: document for document in merged_references}
         by_id.update({document["id"]: document for document in roots})
         for root in roots:
@@ -139,6 +216,7 @@ class PaperGraph:
         try:
             self.repository.save_all([*reference_only, *roots])
             self.render_all()
+            atomic_text(source, format_papers_list(entries))
         except Exception:
             self.repository.restore_backup(backup)
             raise

@@ -2,10 +2,9 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import Any
 
 from .identifiers import (
-    ARXIV_RE,
-    DOI_RE,
     canonical_id,
     classify_input,
     identifier_keys,
@@ -15,6 +14,7 @@ from .identifiers import (
 from .model import Paper
 from .pdf import identify_pdf, reference_queries
 from .providers import ProviderError, Providers
+from .repository import atomic_text
 from .storage import Vault
 
 
@@ -193,56 +193,94 @@ def sync_paper(
 
 
 PAPER_LINE_RE = re.compile(
-    r"^(?P<alias>.+?)\s+:\s+(?P<kind>DOI|ARXIV)\s*:\s*(?P<value>\S+)\s*$",
+    r"^-\s+(?P<alias>.+?)\s+:\s+(?P<kind>DOI|ARXIV)\s*:\s*(?P<value>\S+)\s*$",
     re.IGNORECASE,
+)
+PAPERS_HEADER = (
+    "# Papers\n\n"
+    "<!-- 형식: - 별칭 또는 제목 : DOI:10.xxxx/xxxx | "
+    "ARXIV:2401.00001 -->\n\n"
 )
 
 
 def parse_papers_list(path: Path) -> list[tuple[str, str, str]]:
     entries: list[tuple[str, str, str]] = []
+    seen: dict[tuple[str, str], int] = {}
     for line_number, line in enumerate(
         path.read_text(encoding="utf-8").splitlines(), 1
     ):
         text = line.strip()
-        if not text:
+        if not text or text.startswith("#") or (
+            text.startswith("<!--") and text.endswith("-->")
+        ):
             continue
-        text = re.sub(r"^-\s*\[[ xX]\]\s*", "", text).strip()
-        if not text:
-            continue
-        match = PAPER_LINE_RE.match(text)
-        if match:
-            alias = match.group("alias").strip()
-            kind = match.group("kind").lower()
-            value = match.group("value").strip()
-        else:
-            doi_match = DOI_RE.search(text)
-            arxiv_match = (
-                ARXIV_RE.search(text)
-                if re.search(r"arxiv(?:\.org|\s*:)", text, flags=re.I)
-                else None
+        if re.match(r"^-\s*\[[ xX]\]", text):
+            raise ValueError(
+                f"{path}:{line_number}: 체크박스 형식은 허용하지 않습니다. "
+                "'- 별칭 : DOI:값' 또는 '- 별칭 : ARXIV:값'을 사용하세요."
             )
-            identifier_match = doi_match or arxiv_match
-            if not identifier_match:
-                print(f"건너뜀({line_number}행): {line.strip()}")
-                continue
-            if doi_match:
-                kind = "doi"
-                value = normalize_doi(doi_match.group(0))
-            else:
-                kind = "arxiv"
-                value = normalize_arxiv(arxiv_match.group(0))
-            alias = text[: identifier_match.start()].strip()
-            alias = re.sub(
-                r"(?:\s*:\s*)?(?:DOI|ARXIV)?\s*:?\s*$",
-                "",
-                alias,
-                flags=re.I,
-            ).strip()
+        match = PAPER_LINE_RE.match(text)
+        if not match:
+            raise ValueError(
+                f"{path}:{line_number}: 잘못된 형식입니다. "
+                "'- 별칭 : DOI:값' 또는 '- 별칭 : ARXIV:값'을 사용하세요."
+            )
+        alias = match.group("alias").strip()
+        kind = match.group("kind").lower()
+        raw_value = match.group("value").strip()
+        if kind == "doi":
+            value = normalize_doi(raw_value)
+        else:
+            value = normalize_arxiv(raw_value)
         if not alias:
-            print(f"건너뜀({line_number}행): {text}")
-            continue
+            raise ValueError(f"{path}:{line_number}: 별칭 또는 제목이 비어 있습니다.")
+        key = (kind, value)
+        if key in seen:
+            raise ValueError(
+                f"{path}:{line_number}: {kind.upper()}:{value}가 "
+                f"{seen[key]}행과 중복됩니다."
+            )
+        seen[key] = line_number
         entries.append((alias, kind, value))
     return entries
+
+
+def format_papers_list(entries: list[tuple[str, str, str]]) -> str:
+    lines = [
+        f"- {' '.join(alias.split())} : {kind.upper()}:{value}"
+        for alias, kind, value in entries
+    ]
+    return PAPERS_HEADER + "\n".join(lines) + ("\n" if lines else "")
+
+
+def upsert_papers_list(path: Path, document: dict[str, Any]) -> bool:
+    entries = parse_papers_list(path) if path.exists() else []
+    ids = document.get("ids") or {}
+    identities = {
+        (kind, value)
+        for kind in ("doi", "arxiv")
+        if (value := ids.get(kind))
+    }
+    if not identities:
+        raise ValueError("Papers.md에 기록할 DOI 또는 arXiv ID가 없습니다.")
+
+    preferred_kind = "doi" if ids.get("doi") else "arxiv"
+    preferred_value = str(ids[preferred_kind])
+    alias = document.get("name") or document.get("title") or document["id"]
+    replacement = (str(alias), preferred_kind, preferred_value)
+    updated: list[tuple[str, str, str]] = []
+    replaced = False
+    for entry in entries:
+        if (entry[1], entry[2]) in identities:
+            if not replaced:
+                updated.append(replacement)
+                replaced = True
+            continue
+        updated.append(entry)
+    if not replaced:
+        updated.append(replacement)
+    atomic_text(path, format_papers_list(updated))
+    return not replaced
 
 
 def fallback_paper(alias: str, kind: str, value: str) -> Paper:

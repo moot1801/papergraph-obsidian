@@ -41,6 +41,28 @@ class FakeCitationProviders:
         return root, [reference, second_reference]
 
 
+class MigrationDemotionProviders:
+    def fetch(self, kind, value, name=None):
+        referenced_root = make_document(
+            ids={"doi": "10.1000/old-root"},
+            title="Old Root",
+            year=2024,
+            authors=[],
+            status="reference",
+            sources=["fake"],
+        )
+        root = make_document(
+            ids={"doi": value},
+            title="Remaining Root",
+            name=name,
+            year=2025,
+            authors=[],
+            status="read",
+            sources=["fake"],
+        )
+        return root, [referenced_root]
+
+
 class WorkflowV2Tests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
@@ -82,12 +104,61 @@ class WorkflowV2Tests(unittest.TestCase):
         self.assertIsNone(result)
         self.assertEqual(graph.repository.documents(), [])
         self.assertFalse((self.root / "papers").exists())
+        self.assertFalse((self.root / "Papers.md").exists())
+
+    def test_add_updates_papers_source_without_duplicates(self):
+        graph = PaperGraph(self.root, with_providers=False)
+        graph.providers = FakeCitationProviders()
+
+        graph.add("10.1000/root", name="Alias", confirm=lambda root: True)
+        graph.add("10.1000/root", name="Updated Alias", confirm=lambda root: True)
+
+        source = (self.root / "Papers.md").read_text(encoding="utf-8")
+        self.assertIn("# Papers", source)
+        self.assertIn("- Updated Alias : DOI:10.1000/root", source)
+        self.assertEqual(source.count("DOI:10.1000/root"), 1)
+        self.assertNotIn("[x]", source)
+
+    def test_add_rejects_invalid_source_before_writing(self):
+        (self.root / "Papers.md").write_text(
+            "- [x] Alias : DOI:10.1000/root\n",
+            encoding="utf-8",
+        )
+        graph = PaperGraph(self.root, with_providers=False)
+        graph.providers = FakeCitationProviders()
+
+        with self.assertRaisesRegex(ValueError, "체크박스 형식은 허용하지 않습니다"):
+            graph.add("10.1000/root", name="Alias", confirm=lambda root: True)
+
+        self.assertEqual(graph.repository.documents(), [])
+
+    def test_validate_detects_source_and_root_drift(self):
+        (self.root / "Papers.md").write_text(
+            "- Missing : DOI:10.1000/missing\n",
+            encoding="utf-8",
+        )
+        graph = PaperGraph(self.root, with_providers=False)
+        graph.repository.save(
+            make_document(
+                ids={"doi": "10.1000/root"},
+                title="Root Paper",
+                year=2025,
+                authors=[],
+                status="read",
+                sources=["fake"],
+            )
+        )
+
+        errors = graph.validate(require_notes=False)
+
+        self.assertTrue(any("기준 목록의 루트 JSON 없음" in error for error in errors))
+        self.assertTrue(any("Papers.md 루트 누락" in error for error in errors))
 
     def test_migration_backs_up_existing_generated_files(self):
         (self.root / "papers").mkdir()
         (self.root / "papers" / "old.md").write_text("old", encoding="utf-8")
         (self.root / "Papers.md").write_text(
-            "Root Alias : DOI:10.1000/root\n",
+            "- Root Alias : DOI:10.1000/root\n",
             encoding="utf-8",
         )
         graph = PaperGraph(self.root, with_providers=False)
@@ -111,7 +182,7 @@ class WorkflowV2Tests(unittest.TestCase):
         old = self.root / "papers" / "old.md"
         old.write_text("old content", encoding="utf-8")
         (self.root / "Papers.md").write_text(
-            "Root Alias : DOI:10.1000/root\n",
+            "- Root Alias : DOI:10.1000/root\n",
             encoding="utf-8",
         )
         graph = PaperGraph(self.root, with_providers=False)
@@ -124,6 +195,31 @@ class WorkflowV2Tests(unittest.TestCase):
                 graph.migrate_all(self.root / "Papers.md")
 
         self.assertEqual(old.read_text(encoding="utf-8"), "old content")
+
+    def test_migration_demotes_removed_root_that_remains_a_reference(self):
+        old_root = make_document(
+            ids={"doi": "10.1000/old-root"},
+            title="Old Root",
+            name="Old Root",
+            year=2024,
+            authors=[],
+            status="read",
+            sources=["fake"],
+        )
+        graph = PaperGraph(self.root, with_providers=False)
+        graph.repository.save(old_root)
+        graph.providers = MigrationDemotionProviders()
+        (self.root / "Papers.md").write_text(
+            "- Remaining : DOI:10.1000/remaining\n",
+            encoding="utf-8",
+        )
+
+        graph.migrate_all(self.root / "Papers.md")
+
+        demoted = graph.repository.get("doi:10.1000/old-root")
+        self.assertIsNotNone(demoted)
+        self.assertEqual(demoted["status"], "reference")
+        self.assertEqual(demoted["references"], [])
 
 
 if __name__ == "__main__":

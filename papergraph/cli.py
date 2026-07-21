@@ -12,6 +12,7 @@ from .credentials import (
 )
 from .graph_config import configure_graph
 from .providers import CROSSREF_BASE, OPENALEX_BASE, S2_BASE, ProviderError
+from .removal import RemovalPlan
 from .workflow import PaperGraph
 
 
@@ -70,6 +71,24 @@ def confirm_paper(document: dict, yes_paper: bool = False) -> bool:
     return answer in {"y", "yes", "예", "승인"}
 
 
+def print_removal_plan(plan: RemovalPlan) -> None:
+    print("\n논문 제거 계획")
+    print(f"- 제목: {plan.target_title}")
+    print(f"- ID: {plan.target_id}")
+    if plan.target_name:
+        print(f"- 별칭: {plan.target_name}")
+    action = "reference로 강등" if plan.target_is_demoted else "완전 제거"
+    print(f"- 대상 처리: {action}")
+    print(
+        "- 이 논문을 인용하는 남은 루트: "
+        + (", ".join(plan.incoming_roots) if plan.incoming_roots else "없음")
+    )
+    print(f"- 삭제되는 노드: {len(plan.removed_ids)}개")
+    print(f"- 함께 삭제되는 고아 reference: {len(plan.orphan_ids)}개")
+    print(f"- 제거되는 edge: {plan.removed_edge_count}개")
+    print("- 외부 API 호출: 없음")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m papergraph",
@@ -106,11 +125,18 @@ def build_parser() -> argparse.ArgumentParser:
     target.add_argument("--all", action="store_true", help="모든 JSON 렌더링")
 
     migrate = commands.add_parser(
-        "migrate", help="기존 Papers.md를 백업 후 새 구조로 재구축"
+        "migrate", help="Papers.md를 기준으로 전체 환경 재구축"
     )
     migrate.add_argument("--all", action="store_true", required=True)
     migrate.add_argument("--source", type=Path, default=Path("Papers.md"))
     _network_arguments(migrate)
+
+    remove = commands.add_parser("remove", help="루트 논문을 로컬 그래프에서 제거")
+    remove.add_argument("identifier", help="DOI 또는 arXiv ID")
+    remove.add_argument(
+        "--dry-run", action="store_true", help="변경 없이 제거 계획만 출력"
+    )
+    remove.add_argument("--yes", action="store_true", help="제거 확인 생략")
 
     sync = commands.add_parser(
         "sync", help="deprecated: add --refresh와 동일하게 동작"
@@ -224,13 +250,32 @@ def run(args: argparse.Namespace) -> int:
 
     if args.command == "validate":
         graph = PaperGraph(args.vault, with_providers=False)
-        errors = graph.repository.validate(require_notes=True)
+        errors = graph.validate(require_notes=True)
         if errors:
             print("\n".join(f"- {error}" for error in errors))
             return 1
         documents = graph.repository.documents()
         edges = sum(len(value["references"]) for value in documents)
         print(f"검증 완료: JSON/노드 {len(documents)}개, edge {edges}개")
+        return 0
+
+    if args.command == "remove":
+        graph = PaperGraph(args.vault, with_providers=False)
+        plan = graph.plan_remove(args.identifier)
+        print_removal_plan(plan)
+        if args.dry_run:
+            print("Dry run 완료: 변경된 파일이 없습니다.")
+            return 0
+        if not args.yes:
+            answer = input(
+                f"제거를 계속하려면 '{plan.target_id}'를 입력하세요: "
+            ).strip()
+            if answer != plan.target_id:
+                print("논문 제거를 취소했습니다. 변경된 파일이 없습니다.")
+                return 0
+        backup = graph.apply_removal(plan)
+        print(f"논문 제거 완료: {plan.target_id}")
+        print(f"백업: {backup}")
         return 0
 
     if args.command == "render":
@@ -276,6 +321,7 @@ def run(args: argparse.Namespace) -> int:
             f"references {len(references)}개 "
             f"({root['reference_collection']['status']})"
         )
+        print("Papers.md 기준 목록 반영 완료")
         return 0
 
     if args.command == "sync":

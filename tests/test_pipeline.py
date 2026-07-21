@@ -66,13 +66,13 @@ class PipelineTests(unittest.TestCase):
             )
         self.assertEqual([paper.canonical_id for paper in selected], [existing.canonical_id])
 
-    def test_parse_existing_papers_format(self):
+    def test_parse_canonical_papers_format(self):
         source = self.root / "Papers.md"
         source.write_text(
-            "- [x] First alias : DOI:10.1000/example\n"
-            "Second alias : ARXIV:2411.00771\n"
-            "- [ ] Third alias 10.1000/third\n"
-            "- [ ]\n",
+            "# Papers\n\n"
+            "<!-- 형식 안내 -->\n\n"
+            "- First alias : DOI:10.1000/example\n"
+            "- Second alias : ARXIV:2411.00771\n",
             encoding="utf-8",
         )
         self.assertEqual(
@@ -80,9 +80,28 @@ class PipelineTests(unittest.TestCase):
             [
                 ("First alias", "doi", "10.1000/example"),
                 ("Second alias", "arxiv", "2411.00771"),
-                ("Third alias", "doi", "10.1000/third"),
             ],
         )
+
+    def test_parse_rejects_checkbox_format(self):
+        source = self.root / "Papers.md"
+        source.write_text(
+            "- [x] First alias : DOI:10.1000/example\n",
+            encoding="utf-8",
+        )
+
+        with self.assertRaisesRegex(ValueError, "체크박스 형식은 허용하지 않습니다"):
+            parse_papers_list(source)
+
+    def test_parse_rejects_noncanonical_format(self):
+        source = self.root / "Papers.md"
+        source.write_text(
+            "First alias : DOI:10.1000/example\n",
+            encoding="utf-8",
+        )
+
+        with self.assertRaisesRegex(ValueError, "잘못된 형식입니다"):
+            parse_papers_list(source)
 
 
 if __name__ == "__main__":

@@ -147,16 +147,24 @@ arxiv:2003.08934
 
 새로 수집하거나 갱신한 논문에는 인용 수, reference 수, 연구 분야, 출판 유형·출판처, Open Access/PDF, 철회 여부가 YAML 속성으로 함께 저장됩니다. 인용 수는 OpenAlex를 우선하고 Semantic Scholar를 보조로 사용하며, 값의 출처와 조회 시점도 함께 기록됩니다. 기존 논문에 이 속성을 채우려면 해당 논문을 다시 수집해야 합니다.
 
-## 4. 기존 목록을 한꺼번에 가져오기
+## 4. `Papers.md` 기준 목록 관리
 
-Vault의 `Papers.md`에 다음 형식 중 하나로 논문을 작성합니다.
+`Papers.md`는 현재 환경을 다시 구성할 수 있는 기준 목록입니다. 논문마다
+아래 형식 중 하나만 사용하며 체크박스와 형식 없는 일반 텍스트는 허용하지
+않습니다.
 
 ```markdown
-- [x] 3DGS 10.1145/3592433
-NeRF : ARXIV:2003.08934
+- 3DGS : DOI:10.1145/3592433
+- NeRF : ARXIV:2003.08934
 ```
 
-그다음 전체 마이그레이션을 실행합니다.
+`add`로 논문을 확정하면 이 목록에도 자동으로 추가됩니다. 같은 DOI 또는
+arXiv ID가 이미 있으면 새 행을 만들지 않고 별칭을 갱신하며, DOI와 arXiv ID를
+모두 확인한 논문은 DOI를 우선 기록합니다. API로 수집된 reference 노드는
+목록에 추가하지 않습니다.
+
+이 목록으로 JSON과 Obsidian 노트를 모두 다시 구성하려면 다음 명령을
+실행합니다.
 
 ```bash
 python -m papergraph migrate --all
@@ -164,15 +172,40 @@ python -m papergraph migrate --all
 
 마이그레이션 전 상태는 `.papergraph/migrations/`에 백업됩니다. `--all`은 많은 API 요청과 노드를 생성할 수 있으므로 목록을 먼저 확인하세요.
 
+### 논문 안전하게 제거하기
+
+제거 전에 변경 범위를 확인합니다. 이 명령은 파일을 수정하거나 외부 API를
+호출하지 않습니다.
+
+```bash
+python -m papergraph remove '<DOI 또는 arXiv ID>' --dry-run
+```
+
+계획이 맞으면 실제 제거를 실행하고, 화면에 표시된 정규화 ID를 다시
+입력합니다.
+
+```bash
+python -m papergraph remove '<DOI 또는 arXiv ID>'
+```
+
+자동화할 때만 확인을 생략하는 `--yes`를 사용할 수 있습니다.
+
+다른 루트가 인용하는 논문은 삭제하지 않고 `reference`로 강등하며, 더 이상
+어떤 루트에서도 사용하지 않는 reference만 함께 정리합니다. 변경 전
+`Papers.md`, JSON, Markdown, registry와 edges는 `.papergraph/migrations/`에
+백업됩니다. `papers/*.md` 또는 `data/papers/*.json`을 직접 삭제하지 마세요.
+
 ## 5. 자주 쓰는 명령
 
 | 목적 | 명령 |
 |---|---|
 | 논문 수집과 노트 생성을 한 번에 수행 | `python -m papergraph add '<DOI 또는 arXiv ID>' --name '<별칭>'` |
+| 제거 계획만 확인 | `python -m papergraph remove '<DOI 또는 arXiv ID>' --dry-run` |
+| 루트 논문 안전하게 제거 | `python -m papergraph remove '<DOI 또는 arXiv ID>'` |
 | 데이터만 다시 수집 | `python -m papergraph fetch '<DOI 또는 arXiv ID>'` |
 | 저장된 JSON으로 모든 노트 다시 생성 | `python -m papergraph render --all` |
 | `Papers.md` 목록 전체 가져오기 | `python -m papergraph migrate --all` |
-| 로컬 데이터와 링크 검사 | `python -m papergraph validate` |
+| 기준 목록·로컬 데이터·링크 검사 | `python -m papergraph validate` |
 
 템플릿을 수정한 뒤에는 `render --all`을 실행해야 기존 노트에도 반영됩니다.
 
@@ -181,7 +214,7 @@ python -m papergraph migrate --all
 | 경로 | 용도 | 직접 수정 |
 |---|---|---|
 | `templates/paper.md.j2` | Obsidian 논문 노트 템플릿 | 가능 |
-| `Papers.md` | 일괄 입력 목록 | 가능 |
+| `Papers.md` | 현재 환경을 재구성하는 기준 논문 목록 | 가능: 지정 형식만 사용 |
 | `papers/*.md` | Obsidian에 표시되는 생성 노트 | 비권장: 다시 렌더링하면 덮어씀 |
 | `data/papers/*.json` | 수집·정규화된 기준 데이터 | 비권장 |
 | `data/edges.json` | 논문 간 reference 관계 | 비권장 |
@@ -207,7 +240,8 @@ API 데이터는 실제 PDF 참고문헌과 완전히 같다고 보장되지 않
 python -m papergraph validate
 ```
 
-`validate`는 로컬 그래프 구조를 검사하며, 외부 API 메타데이터의 완전성까지 보장하지는 않습니다.
+`validate`는 `Papers.md`와 루트 JSON의 양방향 누락 및 로컬 그래프 구조를
+검사합니다. 외부 API 메타데이터의 완전성까지 보장하지는 않습니다.
 
 ## 8. Graph View 사용 시 주의사항
 

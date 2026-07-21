@@ -92,6 +92,15 @@ class PaperRepository:
         for value in values:
             self.save(value)
 
+    def replace_all(self, values: Iterable[dict[str, Any]]) -> None:
+        documents = list(values)
+        desired = {self.root / document["data_path"] for document in documents}
+        self.save_all(documents)
+        if self.data_dir.exists():
+            for stale in self.data_dir.glob("*.json"):
+                if stale not in desired:
+                    stale.unlink()
+
     def write_indexes(self, documents: list[dict[str, Any]]) -> None:
         identifiers: dict[str, str] = {}
         papers: dict[str, Any] = {}
@@ -119,8 +128,8 @@ class PaperRepository:
         )
         atomic_json(self.edges_path, edges)
 
-    def backup_generated_state(self) -> Path:
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    def backup_generated_state(self, source_path: Path | None = None) -> Path:
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         backup = self.state_dir / "migrations" / stamp
         backup.mkdir(parents=True, exist_ok=False)
         if self.paper_dir.exists():
@@ -136,9 +145,11 @@ class PaperRepository:
                 destination = backup / path.name
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(path, destination)
+        if source_path is not None and source_path.exists():
+            shutil.copy2(source_path, backup / "Papers.md")
         return backup
 
-    def restore_backup(self, backup: Path) -> None:
+    def restore_backup(self, backup: Path, source_path: Path | None = None) -> None:
         if self.paper_dir.exists():
             shutil.rmtree(self.paper_dir)
         if self.data_dir.exists():
@@ -152,12 +163,19 @@ class PaperRepository:
             ("edges.json", self.edges_path),
             ("papers.json", self.state_dir / "papers.json"),
         ):
-            source = backup / filename
-            if source.exists():
+            backup_file = backup / filename
+            if backup_file.exists():
                 destination.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(source, destination)
+                shutil.copy2(backup_file, destination)
             elif destination.exists():
                 destination.unlink()
+        if source_path is not None:
+            backed_up_source = backup / "Papers.md"
+            if backed_up_source.exists():
+                source_path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(backed_up_source, source_path)
+            elif source_path.exists():
+                source_path.unlink()
 
     def validate(self, require_notes: bool = True) -> list[str]:
         errors: list[str] = []
