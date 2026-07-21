@@ -71,6 +71,30 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(client.arguments[2]["rate_limit_key"], "semantic-scholar")
         self.assertEqual(client.arguments[2]["min_interval"], 1.0)
 
+    def test_s2_null_references_report_publisher_restriction(self):
+        scholar = SemanticScholar(object())
+        payload = {
+            "data": None,
+            "citingPaperInfo": {
+                "title": "Restricted Paper",
+                "openAccessPdf": {
+                    "disclaimer": (
+                        "The following paper fields have been elided by the "
+                        "publisher: {'references'}."
+                    )
+                },
+            },
+        }
+
+        with self.assertRaisesRegex(
+            ProviderError, "출판사 정책에 따라 references 필드가 제외"
+        ):
+            scholar._references_from_payload(payload)
+
+    def test_s2_empty_reference_array_is_valid(self):
+        scholar = SemanticScholar(object())
+        self.assertEqual(scholar._references_from_payload({"data": []}), [])
+
     def test_rate_limited_provider_still_uses_s2_cache(self):
         with tempfile.TemporaryDirectory() as temporary:
             providers = Providers(Path(temporary))

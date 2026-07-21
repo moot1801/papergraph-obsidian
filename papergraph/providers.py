@@ -261,8 +261,17 @@ class SemanticScholar:
             {"query": title, "limit": limit, "fields": self.fields}
         )
         payload = self._get(f"{S2_BASE}/paper/search?{query}")
+        if not isinstance(payload, dict) or payload.get("data") is None:
+            raise ProviderError(
+                "Semantic Scholar 검색 결과를 제공받지 못했습니다."
+            )
+        data = payload["data"]
+        if not isinstance(data, list):
+            raise ProviderError(
+                "Semantic Scholar 검색 응답의 data가 배열이 아닙니다."
+            )
         papers: list[Paper] = []
-        for value in payload.get("data", []):
+        for value in data:
             try:
                 papers.append(_paper_from_s2(value))
             except ValueError:
@@ -297,8 +306,29 @@ class SemanticScholar:
         )
 
     def _references_from_payload(self, payload: dict[str, Any]) -> list[Paper]:
+        if not isinstance(payload, dict):
+            raise ProviderError(
+                "Semantic Scholar references 응답이 객체가 아닙니다."
+            )
+        data = payload.get("data")
+        if data is None:
+            citing_paper = payload.get("citingPaperInfo") or {}
+            title = _clean_text(str(citing_paper.get("title") or "Unknown"))
+            open_access_pdf = citing_paper.get("openAccessPdf") or {}
+            disclaimer = str(open_access_pdf.get("disclaimer") or "").lower()
+            reason = ""
+            if "elided by the publisher" in disclaimer and "references" in disclaimer:
+                reason = " 출판사 정책에 따라 references 필드가 제외되었습니다."
+            raise ProviderError(
+                f"Semantic Scholar가 references를 제공하지 않았습니다 "
+                f"({title}).{reason}"
+            )
+        if not isinstance(data, list):
+            raise ProviderError(
+                "Semantic Scholar references 응답의 data가 배열이 아닙니다."
+            )
         papers: list[Paper] = []
-        for item in payload.get("data", []):
+        for item in data:
             value = item.get("citedPaper")
             if not value:
                 continue

@@ -6,6 +6,7 @@ from unittest.mock import patch
 from papergraph.cli import (
     build_parser,
     confirm_paper,
+    confirm_removal,
     print_api_key_selections,
     print_removal_plan,
 )
@@ -59,6 +60,14 @@ class CliTests(unittest.TestCase):
         )
         self.assertTrue(args.dry_run)
         self.assertTrue(args.yes)
+
+    def test_removal_confirmation_accepts_yes(self):
+        with patch("builtins.input", return_value="y"):
+            self.assertTrue(confirm_removal())
+
+    def test_removal_confirmation_rejects_identifier(self):
+        with patch("builtins.input", return_value="doi:10.1000/example"):
+            self.assertFalse(confirm_removal())
 
     def test_removal_plan_output_does_not_expose_network_operation(self):
         plan = RemovalPlan(

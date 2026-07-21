@@ -181,8 +181,9 @@ python -m papergraph migrate --all
 python -m papergraph remove '<DOI 또는 arXiv ID>' --dry-run
 ```
 
-계획이 맞으면 실제 제거를 실행하고, 화면에 표시된 정규화 ID를 다시
-입력합니다.
+계획이 맞으면 실제 제거를 실행하고, 확인 질문에 `y`를 입력합니다. 기본값은
+`N`이므로 Enter만 누르거나 `n`을 입력하면 아무 파일도 변경하지 않고
+취소합니다.
 
 ```bash
 python -m papergraph remove '<DOI 또는 arXiv ID>'

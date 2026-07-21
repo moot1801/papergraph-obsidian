@@ -71,6 +71,13 @@ def confirm_paper(document: dict, yes_paper: bool = False) -> bool:
     return answer in {"y", "yes", "예", "승인"}
 
 
+def confirm_removal(yes: bool = False) -> bool:
+    if yes:
+        return True
+    answer = input("위 제거 계획대로 진행합니까? [y/N]: ").strip().lower()
+    return answer in {"y", "yes", "예", "승인"}
+
+
 def print_removal_plan(plan: RemovalPlan) -> None:
     print("\n논문 제거 계획")
     print(f"- 제목: {plan.target_title}")
@@ -266,13 +273,9 @@ def run(args: argparse.Namespace) -> int:
         if args.dry_run:
             print("Dry run 완료: 변경된 파일이 없습니다.")
             return 0
-        if not args.yes:
-            answer = input(
-                f"제거를 계속하려면 '{plan.target_id}'를 입력하세요: "
-            ).strip()
-            if answer != plan.target_id:
-                print("논문 제거를 취소했습니다. 변경된 파일이 없습니다.")
-                return 0
+        if not confirm_removal(args.yes):
+            print("논문 제거를 취소했습니다. 변경된 파일이 없습니다.")
+            return 0
         backup = graph.apply_removal(plan)
         print(f"논문 제거 완료: {plan.target_id}")
         print(f"백업: {backup}")
