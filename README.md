@@ -128,6 +128,32 @@ python -m papergraph add 'arxiv:2003.08934' --name 'NeRF'
 
 생성 후 Obsidian에서 Vault를 다시 열거나 파일 변경 감지를 기다린 뒤 Graph View를 확인합니다.
 
+### 백링크 기반 Graph View 설정
+
+노드별 크기를 적용하려면 Obsidian Community Plugins에서 **Custom Node Size**를
+설치하고 활성화한 뒤, 플러그인이 읽을 YAML 속성을 `node_size`로 설정합니다.
+PaperGraph는 `add`, `remove`, `migrate --all`, `render --all`을 실행할 때 전체
+로컬 인용 그래프를 다시 계산하고 Graph View 설정도 자동으로 갱신합니다.
+
+- `status: read` 노드는 백링크 수와 관계없이 크기 `36`을 유지합니다.
+- `status: reference` 노드는 백링크 수에 따라 크기 `6~72`를 사용합니다.
+- reference 색상은 `none`, `base`, `low`, `medium`, `high`, `very_high`,
+  `hub` 단계로 진해집니다.
+- 백링크가 1인 논문이 많아도 작은 정수 차이가 묻히지 않도록, 전체 논문 수
+  백분위가 아니라 관측된 고유 백링크 값의 순위를 사용합니다.
+- 백링크는 `Papers.md` 같은 일반 노트가 아니라 PaperGraph 논문 노드에서
+  들어오는 고유 인용 링크만 셉니다.
+
+생성되는 `backlink_*`, `graph_*`, `node_size` 속성은 시각화용 파생값입니다.
+직접 수정해도 다음 동기화에서 다시 계산됩니다. 원본 API JSON에는 이 값을
+저장하지 않습니다.
+
+Obsidian을 실행한 상태에서 외부 명령으로 `graph.json`을 변경하면 Obsidian이
+메모리에 있던 이전 설정으로 파일을 다시 저장할 수 있습니다. 최초 티어 색상
+적용 또는 색상 규칙 변경 시에는 Obsidian을 완전히 종료하고 `render --all`을
+실행한 다음 다시 여세요. 이후 논문 추가·제거에 따른 `graph_tier` 값은 노트
+속성 변경 감지를 통해 갱신됩니다.
+
 ## 3. 표시 이름과 링크 규칙
 
 노드의 표시 이름은 다음 우선순위를 사용합니다.
@@ -204,7 +230,7 @@ python -m papergraph remove '<DOI 또는 arXiv ID>'
 | 제거 계획만 확인 | `python -m papergraph remove '<DOI 또는 arXiv ID>' --dry-run` |
 | 루트 논문 안전하게 제거 | `python -m papergraph remove '<DOI 또는 arXiv ID>'` |
 | 데이터만 다시 수집 | `python -m papergraph fetch '<DOI 또는 arXiv ID>'` |
-| 저장된 JSON으로 모든 노트 다시 생성 | `python -m papergraph render --all` |
+| 모든 노트·백링크 속성·Graph View 설정 다시 생성 | `python -m papergraph render --all` |
 | `Papers.md` 목록 전체 가져오기 | `python -m papergraph migrate --all` |
 | 기준 목록·로컬 데이터·링크 검사 | `python -m papergraph validate` |
 
@@ -250,3 +276,5 @@ python -m papergraph validate
 - 전체 흐름은 Global Graph, 한 논문의 직접 관계는 Local Graph가 보기 편합니다.
 - 미수집 reference도 링크 보존을 위해 노드로 생성됩니다.
 - 제목이 없는 노드는 ID로 표시되지만, 나중에 같은 ID의 메타데이터가 보완되면 동일 노드가 갱신됩니다.
+- Obsidian의 링크 거리·반발력 같은 사용자 설정과 PaperGraph가 관리하지 않는 색상 그룹은 그래프 갱신 후에도 유지됩니다.
+- `.obsidian/graph.json`의 PaperGraph 티어 그룹을 직접 수정하면 다음 렌더링 때 기본 색상으로 돌아갑니다.

@@ -4,6 +4,7 @@ from pathlib import Path
 
 from jinja2 import UndefinedError
 
+from papergraph.graph_sync import GraphSynchronizer
 from papergraph.renderer import PaperRenderer
 from papergraph.repository import PaperRepository
 from papergraph.schema import make_document, reference_entry
@@ -51,7 +52,8 @@ class RendererV2Tests(unittest.TestCase):
             is_retracted=False,
         )
         self.repository.save_all([reference, root])
-        paths = PaperRenderer(self.repository).render_all()
+        renderer = PaperRenderer(self.repository)
+        paths = GraphSynchronizer(self.repository, renderer).sync()
         text = (self.root / root["note_path"]).read_text(encoding="utf-8")
         self.assertEqual(len(paths), 2)
         self.assertIn(
@@ -59,6 +61,15 @@ class RendererV2Tests(unittest.TestCase):
             text,
         )
         self.assertIn("citation_count: 42", text)
+        self.assertIn("backlink_count: 0", text)
+        self.assertIn('backlink_tier: "read"', text)
+        self.assertIn("node_size: 36", text)
+        reference_text = (self.root / reference["note_path"]).read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("backlink_count: 1", reference_text)
+        self.assertIn('backlink_tier: "base"', reference_text)
+        self.assertIn("node_size: 12", reference_text)
         self.assertIn('primary_topic: "Computer Vision"', text)
         self.assertIn("is_open_access: true", text)
 

@@ -3,18 +3,15 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-
-READ_GROUP = {
-    "query": "[status:read]",
-    "color": {"a": 1, "rgb": 5025616},
-}
-REFERENCE_GROUP = {
-    "query": "[status:reference]",
-    "color": {"a": 1, "rgb": 16753920},
-}
+from .graph_profiles import BACKLINK_GRAPH_PROFILE, GraphProfile
+from .repository import atomic_text
 
 
-def configure_graph(vault_root: Path) -> None:
+def configure_graph(
+    vault_root: Path,
+    *,
+    profile: GraphProfile = BACKLINK_GRAPH_PROFILE,
+) -> None:
     path = vault_root / ".obsidian" / "graph.json"
     if path.exists():
         settings = json.loads(path.read_text(encoding="utf-8"))
@@ -28,14 +25,19 @@ def configure_graph(vault_root: Path) -> None:
         if exclusion not in search:
             search = f"{search} {exclusion}".strip()
     settings["search"] = search
-    groups = settings.setdefault("colorGroups", [])
-    queries = {group.get("query") for group in groups}
-    if READ_GROUP["query"] not in queries:
-        groups.append(READ_GROUP)
-    if REFERENCE_GROUP["query"] not in queries:
-        groups.append(REFERENCE_GROUP)
+    groups = settings.get("colorGroups")
+    if not isinstance(groups, list):
+        groups = []
+    managed_queries = profile.managed_color_queries()
+    groups = [
+        group
+        for group in groups
+        if isinstance(group, dict) and group.get("query") not in managed_queries
+    ]
+    groups.extend(group.as_obsidian() for group in profile.color_groups())
+    settings["colorGroups"] = groups
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
+    atomic_text(
+        path,
         json.dumps(settings, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
     )

@@ -23,6 +23,15 @@ class PaperRenderer:
         "is_open_access": None,
         "pdf_url": None,
         "is_retracted": None,
+        "backlink_count": 0,
+        "backlink_rank_percentile": None,
+        "backlink_tier": None,
+        "graph_view": None,
+        "graph_metric": None,
+        "graph_metric_value": None,
+        "graph_rank_percentile": None,
+        "graph_tier": None,
+        "node_size": None,
     }
 
     def __init__(self, repository: PaperRepository):
@@ -40,21 +49,34 @@ class PaperRenderer:
             value, ensure_ascii=False
         )
 
-    def render_document(self, value: dict[str, Any]) -> str:
+    def render_document(
+        self,
+        value: dict[str, Any],
+        derived_metadata: dict[str, Any] | None = None,
+    ) -> str:
         errors = validate_document(value)
         if errors:
             raise ValueError("; ".join(errors))
         template = self.environment.get_template("paper.md.j2")
-        context = self.OPTIONAL_METADATA | value
+        context = self.OPTIONAL_METADATA | value | (derived_metadata or {})
         rendered = template.render(**context)
         return rendered.rstrip() + "\n"
 
-    def render_all(self) -> list[Path]:
-        documents = self.repository.documents()
+    def render_all(
+        self,
+        *,
+        documents: list[dict[str, Any]] | None = None,
+        derived_metadata: dict[str, dict[str, Any]] | None = None,
+    ) -> list[Path]:
+        documents = documents if documents is not None else self.repository.documents()
+        derived_metadata = derived_metadata or {}
         rendered: dict[Path, str] = {}
         for document in documents:
             path = self.repository.root / document["note_path"]
-            rendered[path] = self.render_document(document)
+            rendered[path] = self.render_document(
+                document,
+                derived_metadata.get(str(document["id"])),
+            )
 
         previous_paths: set[Path] = set()
         if self.repository.registry_path.exists():

@@ -4,7 +4,7 @@ import shutil
 from pathlib import Path
 from typing import Any, Callable
 
-from .graph_config import configure_graph
+from .graph_sync import GraphSynchronizer
 from .identifiers import classify_input
 from .pipeline import format_papers_list, parse_papers_list, upsert_papers_list
 from .providers import CitationProviders, merge_document_list
@@ -30,6 +30,7 @@ class PaperGraph:
     ):
         self.repository = PaperRepository(root)
         self.renderer = PaperRenderer(self.repository)
+        self.graph_sync = GraphSynchronizer(self.repository, self.renderer)
         self.providers = (
             CitationProviders(self.repository.cache_dir, offline=offline)
             if with_providers
@@ -91,9 +92,7 @@ class PaperGraph:
         return root, references
 
     def render_all(self) -> list[Path]:
-        paths = self.renderer.render_all()
-        configure_graph(self.repository.root)
-        return paths
+        return self.graph_sync.sync()
 
     def add(
         self,
