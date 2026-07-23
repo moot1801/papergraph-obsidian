@@ -11,7 +11,7 @@ class FakeCitationProviders:
     def __init__(self):
         self.calls = 0
 
-    def fetch(self, kind, value, name=None):
+    def fetch(self, kind, value, name=None, status="read"):
         self.calls += 1
         root = make_document(
             ids={"doi": value if kind == "doi" else None, "arxiv": value if kind == "arxiv" else None},
@@ -19,7 +19,7 @@ class FakeCitationProviders:
             name=name,
             year=2025,
             authors=["Root Author"],
-            status="read",
+            status=status,
             sources=["fake"],
         )
         reference = make_document(
@@ -42,7 +42,7 @@ class FakeCitationProviders:
 
 
 class MigrationDemotionProviders:
-    def fetch(self, kind, value, name=None):
+    def fetch(self, kind, value, name=None, status="read"):
         referenced_root = make_document(
             ids={"doi": "10.1000/old-root"},
             title="Old Root",
@@ -57,7 +57,7 @@ class MigrationDemotionProviders:
             name=name,
             year=2025,
             authors=[],
-            status="read",
+            status=status,
             sources=["fake"],
         )
         return root, [referenced_root]
@@ -118,6 +118,61 @@ class WorkflowV2Tests(unittest.TestCase):
         self.assertIn("- Updated Alias : DOI:10.1000/root", source)
         self.assertEqual(source.count("DOI:10.1000/root"), 1)
         self.assertNotIn("[x]", source)
+
+    def test_add_interest_collects_references_and_updates_source(self):
+        graph = PaperGraph(self.root, with_providers=False)
+        graph.providers = FakeCitationProviders()
+
+        result = graph.add(
+            "10.1000/interest",
+            name="Interesting",
+            status="interest",
+            confirm=lambda root: True,
+        )
+
+        self.assertIsNotNone(result)
+        root, references, _ = result
+        self.assertEqual(root["status"], "interest")
+        self.assertEqual(len(root["references"]), 2)
+        self.assertEqual(len(references), 2)
+        self.assertTrue(all(value["status"] == "reference" for value in references))
+        source = (self.root / "Papers.md").read_text(encoding="utf-8")
+        self.assertIn("## Interest", source)
+        self.assertIn("- Interesting : DOI:10.1000/interest", source)
+
+    def test_add_without_status_preserves_existing_interest(self):
+        graph = PaperGraph(self.root, with_providers=False)
+        graph.providers = FakeCitationProviders()
+        graph.add(
+            "10.1000/root",
+            status="interest",
+            confirm=lambda root: True,
+        )
+
+        graph.add("10.1000/root", confirm=lambda root: True)
+
+        root = graph.repository.get("doi:10.1000/root")
+        self.assertIsNotNone(root)
+        self.assertEqual(root["status"], "interest")
+
+    def test_explicit_status_changes_existing_root(self):
+        graph = PaperGraph(self.root, with_providers=False)
+        graph.providers = FakeCitationProviders()
+        graph.add(
+            "10.1000/root",
+            status="interest",
+            confirm=lambda root: True,
+        )
+
+        graph.add(
+            "10.1000/root",
+            status="read",
+            confirm=lambda root: True,
+        )
+
+        root = graph.repository.get("doi:10.1000/root")
+        self.assertIsNotNone(root)
+        self.assertEqual(root["status"], "read")
 
     def test_add_rejects_invalid_source_before_writing(self):
         (self.root / "Papers.md").write_text(
@@ -220,6 +275,23 @@ class WorkflowV2Tests(unittest.TestCase):
         self.assertIsNotNone(demoted)
         self.assertEqual(demoted["status"], "reference")
         self.assertEqual(demoted["references"], [])
+
+    def test_migration_restores_interest_status_from_source(self):
+        graph = PaperGraph(self.root, with_providers=False)
+        graph.providers = FakeCitationProviders()
+        (self.root / "Papers.md").write_text(
+            "# Papers\n\n## Read\n\n## Interest\n\n"
+            "- Interesting : DOI:10.1000/interest\n",
+            encoding="utf-8",
+        )
+
+        graph.migrate_all(self.root / "Papers.md")
+
+        root = graph.repository.get("doi:10.1000/interest")
+        self.assertIsNotNone(root)
+        self.assertEqual(root["status"], "interest")
+        self.assertEqual(len(root["references"]), 2)
+        self.assertEqual(graph.validate(require_notes=True), [])
 
 
 if __name__ == "__main__":

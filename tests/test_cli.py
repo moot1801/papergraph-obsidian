@@ -49,10 +49,18 @@ class CliTests(unittest.TestCase):
 
     def test_add_parser_supports_yes_paper(self):
         args = build_parser().parse_args(
-            ["add", "10.1000/example", "--yes-network", "--yes-paper"]
+            [
+                "add",
+                "10.1000/example",
+                "--yes-network",
+                "--yes-paper",
+                "--status",
+                "interest",
+            ]
         )
         self.assertTrue(args.yes_network)
         self.assertTrue(args.yes_paper)
+        self.assertEqual(args.status, "interest")
 
     def test_remove_parser_supports_dry_run_and_yes(self):
         args = build_parser().parse_args(

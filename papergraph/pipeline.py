@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from .identifiers import (
     canonical_id,
@@ -192,6 +192,13 @@ def sync_paper(
     return root
 
 
+class PaperEntry(NamedTuple):
+    alias: str
+    kind: str
+    value: str
+    status: str = "read"
+
+
 PAPER_LINE_RE = re.compile(
     r"^-\s+(?P<alias>.+?)\s+:\s+(?P<kind>DOI|ARXIV)\s*:\s*(?P<value>\S+)\s*$",
     re.IGNORECASE,
@@ -199,21 +206,31 @@ PAPER_LINE_RE = re.compile(
 PAPERS_HEADER = (
     "# Papers\n\n"
     "<!-- 형식: - 별칭 또는 제목 : DOI:10.xxxx/xxxx | "
-    "ARXIV:2401.00001 -->\n\n"
+    "ARXIV:2401.00001 -->\n"
 )
+PAPER_SECTIONS = {"read": "Read", "interest": "Interest"}
 
 
-def parse_papers_list(path: Path) -> list[tuple[str, str, str]]:
-    entries: list[tuple[str, str, str]] = []
+def parse_papers_list(path: Path) -> list[PaperEntry]:
+    entries: list[PaperEntry] = []
     seen: dict[tuple[str, str], int] = {}
+    current_status = "read"
     for line_number, line in enumerate(
         path.read_text(encoding="utf-8").splitlines(), 1
     ):
         text = line.strip()
-        if not text or text.startswith("#") or (
-            text.startswith("<!--") and text.endswith("-->")
-        ):
+        if not text or (text.startswith("<!--") and text.endswith("-->")):
             continue
+        if text.startswith("#"):
+            heading = text.lstrip("#").strip().casefold()
+            if heading == "papers":
+                continue
+            if heading in PAPER_SECTIONS:
+                current_status = heading
+                continue
+            raise ValueError(
+                f"{path}:{line_number}: 지원하지 않는 섹션입니다: {text}"
+            )
         if re.match(r"^-\s*\[[ xX]\]", text):
             raise ValueError(
                 f"{path}:{line_number}: 체크박스 형식은 허용하지 않습니다. "
@@ -241,16 +258,32 @@ def parse_papers_list(path: Path) -> list[tuple[str, str, str]]:
                 f"{seen[key]}행과 중복됩니다."
             )
         seen[key] = line_number
-        entries.append((alias, kind, value))
+        entries.append(PaperEntry(alias, kind, value, current_status))
     return entries
 
 
-def format_papers_list(entries: list[tuple[str, str, str]]) -> str:
-    lines = [
-        f"- {' '.join(alias.split())} : {kind.upper()}:{value}"
-        for alias, kind, value in entries
-    ]
-    return PAPERS_HEADER + "\n".join(lines) + ("\n" if lines else "")
+def _paper_entry(value: PaperEntry | tuple[str, str, str]) -> PaperEntry:
+    if isinstance(value, PaperEntry):
+        return value
+    alias, kind, identifier = value
+    return PaperEntry(alias, kind, identifier, "read")
+
+
+def format_papers_list(
+    entries: list[PaperEntry | tuple[str, str, str]],
+) -> str:
+    normalized = [_paper_entry(entry) for entry in entries]
+    lines = [PAPERS_HEADER.rstrip(), ""]
+    for status, heading in PAPER_SECTIONS.items():
+        lines.extend([f"## {heading}", ""])
+        lines.extend(
+            f"- {' '.join(entry.alias.split())} : "
+            f"{entry.kind.upper()}:{entry.value}"
+            for entry in normalized
+            if entry.status == status
+        )
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
 
 
 def upsert_papers_list(path: Path, document: dict[str, Any]) -> bool:
@@ -267,11 +300,16 @@ def upsert_papers_list(path: Path, document: dict[str, Any]) -> bool:
     preferred_kind = "doi" if ids.get("doi") else "arxiv"
     preferred_value = str(ids[preferred_kind])
     alias = document.get("name") or document.get("title") or document["id"]
-    replacement = (str(alias), preferred_kind, preferred_value)
-    updated: list[tuple[str, str, str]] = []
+    status = str(document.get("status") or "")
+    if status not in PAPER_SECTIONS:
+        raise ValueError("Papers.md에는 read 또는 interest 논문만 기록할 수 있습니다.")
+    replacement = PaperEntry(
+        str(alias), preferred_kind, preferred_value, status
+    )
+    updated: list[PaperEntry] = []
     replaced = False
     for entry in entries:
-        if (entry[1], entry[2]) in identities:
+        if (entry.kind, entry.value) in identities:
             if not replaced:
                 updated.append(replacement)
                 replaced = True
@@ -283,14 +321,14 @@ def upsert_papers_list(path: Path, document: dict[str, Any]) -> bool:
     return not replaced
 
 
-def fallback_paper(alias: str, kind: str, value: str) -> Paper:
+def fallback_paper(alias: str, kind: str, value: str, status: str = "read") -> Paper:
     if kind == "doi":
         return Paper(
             canonical_id=canonical_id(doi=value),
             title=alias,
             doi=value.lower(),
             aliases=[alias],
-            status="read",
+            status=status,
             metadata_sources=["Papers.md"],
         )
     return Paper(
@@ -298,7 +336,7 @@ def fallback_paper(alias: str, kind: str, value: str) -> Paper:
         title=alias,
         arxiv=value.lower(),
         aliases=[alias],
-        status="read",
+        status=status,
         metadata_sources=["Papers.md"],
     )
 
@@ -307,12 +345,13 @@ def import_list(vault: Vault, path: Path, providers: Providers) -> tuple[int, in
     entries = parse_papers_list(path)
     imported = 0
     failures = 0
-    for alias, kind, value in entries:
+    for entry in entries:
+        alias, kind, value, status = entry
         try:
-            paper = providers.lookup(kind, value, status="read")
+            paper = providers.lookup(kind, value, status=status)
         except (ProviderError, ValueError) as error:
             print(f"메타데이터 조회 실패, 식별자만 저장: {alias}: {error}")
-            paper = fallback_paper(alias, kind, value)
+            paper = fallback_paper(alias, kind, value, status=status)
             existing_id = vault.find_canonical(paper)
             existing = vault.get(existing_id) if existing_id else None
             if existing and any(

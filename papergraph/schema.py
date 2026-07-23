@@ -12,6 +12,9 @@ SCHEMA_VERSION = 1
 ID_FIELDS = ("doi", "arxiv", "openalex", "semantic_scholar")
 ID_PRIORITY = ID_FIELDS + ("unresolved",)
 REFERENCE_STATES = {"complete", "partial", "unavailable", "not_collected"}
+PAPER_STATUSES = {"read", "interest", "reference"}
+ROOT_STATUSES = {"read", "interest"}
+STATUS_PRIORITY = {"reference": 0, "interest": 1, "read": 2}
 
 
 def empty_ids() -> dict[str, str | None]:
@@ -222,6 +225,10 @@ def validate_document(value: dict[str, Any]) -> list[str]:
         errors.append("authors는 배열이어야 합니다.")
     if not isinstance(value["references"], list):
         errors.append("references는 배열이어야 합니다.")
+    if value.get("status") not in PAPER_STATUSES:
+        errors.append(
+            "status는 read, interest 또는 reference 중 하나여야 합니다."
+        )
     for field in ("citation_count", "reference_count"):
         metric = value.get(field)
         if metric is not None and (

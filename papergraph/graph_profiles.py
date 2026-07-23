@@ -36,6 +36,7 @@ class GraphProfile(Protocol):
 class BacklinkGraphProfile:
     name: str = "backlinks"
     read_size: int = 36
+    interest_size: int = 36
     zero_size: int = 6
     minimum_size: int = 12
     maximum_size: int = 72
@@ -51,6 +52,7 @@ class BacklinkGraphProfile:
     )
     POSITIVE_TIERS = ("base", "low", "medium", "high", "very_high", "hub")
     READ_COLOR = "#4CAF50"
+    INTEREST_COLOR = "#2196F3"
     LEGACY_REFERENCE_QUERY = "[status:reference]"
 
     def node_properties(
@@ -75,6 +77,10 @@ class BacklinkGraphProfile:
             if status == "read":
                 tier = "read"
                 node_size = self.read_size
+                percentile = None
+            elif status == "interest":
+                tier = "interest"
+                node_size = self.interest_size
                 percentile = None
             elif count == 0 or ratio is None:
                 tier = "none"
@@ -105,7 +111,10 @@ class BacklinkGraphProfile:
         return properties
 
     def color_groups(self) -> list[GraphColorGroup]:
-        groups = [GraphColorGroup("[status:read]", self.READ_COLOR)]
+        groups = [
+            GraphColorGroup("[status:read]", self.READ_COLOR),
+            GraphColorGroup("[status:interest]", self.INTEREST_COLOR),
+        ]
         groups.extend(
             GraphColorGroup(
                 f"[graph_tier:{tier}]",

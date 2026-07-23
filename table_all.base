@@ -1,3 +1,5 @@
+formulas:
+  backlink: file.backlinks.length
 views:
   - type: table
     name: 표
@@ -8,11 +10,12 @@ views:
       - file.name
       - citation_count
       - year
+      - formula.backlink
     sort:
-      - property: year
-        direction: DESC
-      - property: citation_count
+      - property: formula.backlink
         direction: DESC
     columnSize:
       file.name: 469
       note.citation_count: 120
+      note.year: 79
+      formula.backlink: 126

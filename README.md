@@ -116,9 +116,13 @@ API 키 선택
 ```bash
 python -m papergraph add '10.1145/3592433' --name '3DGS'
 python -m papergraph add 'arxiv:2003.08934' --name 'NeRF'
+python -m papergraph add '10.1000/example' --name '관심 논문' --status interest
 ```
 
 - `--name`은 Graph View에 표시할 별칭입니다. 생략할 수 있습니다.
+- `--status interest`는 아직 읽지 않았지만 추적할 루트 논문으로 추가합니다.
+- `--status`를 생략하면 신규 논문은 `read`, 기존 read/interest 논문은 현재 상태를 유지합니다.
+- 기존 루트의 상태를 바꾸려면 `--status read` 또는 `--status interest`를 명시해 다시 추가합니다.
 - 외부 API 요청 전 확인 질문이 표시됩니다.
 - 조회 후 제목·ID·연도·저자·출처가 표시되며, 해당 논문이 맞는지 확인해야 저장됩니다.
 - 자동화에서는 `--yes-paper`로 논문 확인 질문을 생략할 수 있습니다.
@@ -136,6 +140,7 @@ PaperGraph는 `add`, `remove`, `migrate --all`, `render --all`을 실행할 때 
 로컬 인용 그래프를 다시 계산하고 Graph View 설정도 자동으로 갱신합니다.
 
 - `status: read` 노드는 백링크 수와 관계없이 크기 `36`을 유지합니다.
+- `status: interest` 노드는 파란색과 크기 `36`을 사용합니다.
 - `status: reference` 노드는 백링크 수에 따라 크기 `6~72`를 사용합니다.
 - reference 색상은 `none`, `base`, `low`, `medium`, `high`, `very_high`,
   `hub` 단계로 진해집니다.
@@ -175,14 +180,24 @@ arxiv:2003.08934
 
 ## 4. `Papers.md` 기준 목록 관리
 
-`Papers.md`는 현재 환경을 다시 구성할 수 있는 기준 목록입니다. 논문마다
-아래 형식 중 하나만 사용하며 체크박스와 형식 없는 일반 텍스트는 허용하지
-않습니다.
+`Papers.md`는 현재 환경을 다시 구성할 수 있는 기준 목록입니다. read와
+interest를 섹션으로 구분하고, 논문마다 아래 형식 중 하나만 사용합니다.
+체크박스와 형식 없는 일반 텍스트는 허용하지 않습니다.
 
 ```markdown
+## Read
+
 - 3DGS : DOI:10.1145/3592433
 - NeRF : ARXIV:2003.08934
+
+## Interest
+
+- 관심 논문 : DOI:10.1000/example
 ```
+
+상태 섹션이 없는 기존 목록은 모두 read로 해석합니다. 다음 add, remove 또는
+migrate 작업에서 상태별 섹션 형식으로 정규화됩니다. 같은 DOI/arXiv ID를 두
+섹션에 동시에 작성할 수 없습니다.
 
 `add`로 논문을 확정하면 이 목록에도 자동으로 추가됩니다. 같은 DOI 또는
 arXiv ID가 이미 있으면 새 행을 만들지 않고 별칭을 갱신하며, DOI와 arXiv ID를
@@ -217,7 +232,8 @@ python -m papergraph remove '<DOI 또는 arXiv ID>'
 
 자동화할 때만 확인을 생략하는 `--yes`를 사용할 수 있습니다.
 
-다른 루트가 인용하는 논문은 삭제하지 않고 `reference`로 강등하며, 더 이상
+read와 interest 모두 같은 remove 명령으로 제거할 수 있습니다. 다른 루트가
+인용하는 논문은 삭제하지 않고 `reference`로 강등하며, 더 이상
 어떤 루트에서도 사용하지 않는 reference만 함께 정리합니다. 변경 전
 `Papers.md`, JSON, Markdown, registry와 edges는 `.papergraph/migrations/`에
 백업됩니다. `papers/*.md` 또는 `data/papers/*.json`을 직접 삭제하지 마세요.
@@ -227,6 +243,7 @@ python -m papergraph remove '<DOI 또는 arXiv ID>'
 | 목적 | 명령 |
 |---|---|
 | 논문 수집과 노트 생성을 한 번에 수행 | `python -m papergraph add '<DOI 또는 arXiv ID>' --name '<별칭>'` |
+| 관심 논문과 references 추가 | `python -m papergraph add '<DOI 또는 arXiv ID>' --name '<별칭>' --status interest` |
 | 제거 계획만 확인 | `python -m papergraph remove '<DOI 또는 arXiv ID>' --dry-run` |
 | 루트 논문 안전하게 제거 | `python -m papergraph remove '<DOI 또는 arXiv ID>'` |
 | 데이터만 다시 수집 | `python -m papergraph fetch '<DOI 또는 arXiv ID>'` |

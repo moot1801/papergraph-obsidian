@@ -19,6 +19,7 @@ from .credentials import resolve_api_key
 from .identifiers import canonical_id, normalize_arxiv, normalize_doi
 from .model import Paper
 from .schema import (
+    STATUS_PRIORITY,
     identity_keys as document_identity_keys,
     make_document,
     reference_collection,
@@ -648,9 +649,10 @@ def _merge_documents(
         name=name,
         year=year,
         authors=authors,
-        status="read"
-        if "read" in {left.get("status"), right.get("status")}
-        else "reference",
+        status=max(
+            (str(left.get("status")), str(right.get("status"))),
+            key=lambda value: STATUS_PRIORITY.get(value, -1),
+        ),
         sources=sorted(set(left.get("sources", []) + right.get("sources", []))),
         unresolved_seed=left.get("id") or right.get("id"),
         citation_count=citation_count,
@@ -765,6 +767,7 @@ class CitationProviders:
         kind: str,
         value: str,
         name: str | None = None,
+        status: str = "read",
     ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         attempted: list[str] = []
         succeeded: list[str] = []
@@ -776,7 +779,7 @@ class CitationProviders:
         if kind == "arxiv":
             attempted.append("semantic-scholar")
             try:
-                s2_root = self._s2_lookup("arxiv", value, "read")
+                s2_root = self._s2_lookup("arxiv", value, status)
                 candidates.append(s2_root)
                 succeeded.append("semantic-scholar")
             except ProviderError as error:
@@ -792,7 +795,7 @@ class CitationProviders:
             attempted.append("openalex")
             try:
                 openalex_root, openalex_reference_ids = self.openalex.lookup_doi(
-                    doi, status="read"
+                    doi, status=status
                 )
                 candidates.insert(0, openalex_root)
                 succeeded.append("openalex")
@@ -804,7 +807,7 @@ class CitationProviders:
             if "semantic-scholar" not in attempted:
                 attempted.append("semantic-scholar")
                 try:
-                    candidates.append(self._s2_lookup("doi", doi, "read"))
+                    candidates.append(self._s2_lookup("doi", doi, status))
                     succeeded.append("semantic-scholar")
                 except ProviderError as error:
                     errors["semantic-scholar"] = str(error)
@@ -812,7 +815,7 @@ class CitationProviders:
             attempted.append("crossref")
             try:
                 crossref_root, raw_crossref_references = (
-                    self._crossref_document(doi, "read")
+                    self._crossref_document(doi, status)
                 )
                 candidates.append(crossref_root)
                 succeeded.append("crossref")
@@ -823,6 +826,7 @@ class CitationProviders:
             raise ProviderError("어떤 공급자에서도 루트 논문을 조회하지 못했습니다.")
 
         root = merge_document_list(candidates)[0]
+        root["status"] = status
         root["name"] = name.strip() if name and name.strip() else None
         root["display_name"] = root["name"] or root["title"] or root["id"]
         from .schema import note_path

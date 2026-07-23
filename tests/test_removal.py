@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from papergraph.cli import main
-from papergraph.pipeline import format_papers_list, parse_papers_list
+from papergraph.pipeline import PaperEntry, format_papers_list, parse_papers_list
 from papergraph.repository import atomic_text
 from papergraph.schema import make_document, reference_entry
 from papergraph.workflow import PaperGraph
@@ -39,7 +39,7 @@ class RemovalTests(unittest.TestCase):
             title=title,
             year=2024,
             authors=[],
-            name=title if status == "read" else None,
+            name=title if status in {"read", "interest"} else None,
             status=status,
             references=references,
             sources=["test"],
@@ -94,7 +94,7 @@ class RemovalTests(unittest.TestCase):
         self.assertTrue((backup / "Papers.md").exists())
         self.assertEqual(
             parse_papers_list(self.root / "Papers.md"),
-            [("Remaining", "doi", "10.1000/remaining")],
+            [PaperEntry("Remaining", "doi", "10.1000/remaining", "read")],
         )
         self.assertEqual(self.graph.validate(require_notes=True), [])
 
@@ -134,6 +134,35 @@ class RemovalTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "루트 논문에만"):
             self.graph.plan_remove("10.1000/reference")
+
+    def test_remove_interest_preserves_remaining_root_status(self):
+        target = self.document(
+            "10.1000/target",
+            "Target",
+            status="interest",
+        )
+        remaining = self.document(
+            "10.1000/remaining",
+            "Remaining",
+            status="interest",
+            references=[reference_entry(target)],
+        )
+        self.seed(
+            [target, remaining],
+            [
+                PaperEntry("Target", "doi", "10.1000/target", "interest"),
+                PaperEntry(
+                    "Remaining", "doi", "10.1000/remaining", "interest"
+                ),
+            ],
+        )
+
+        plan = self.graph.plan_remove("10.1000/target")
+        self.graph.apply_removal(plan)
+
+        documents = {value["id"]: value for value in self.graph.repository.documents()}
+        self.assertEqual(documents[target["id"]]["status"], "reference")
+        self.assertEqual(documents[remaining["id"]]["status"], "interest")
 
     def test_plan_is_dry_and_apply_failure_restores_all_state(self):
         target = self.document("10.1000/target", "Target", status="read")

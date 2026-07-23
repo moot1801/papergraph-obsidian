@@ -17,7 +17,6 @@ data/
 papers/
 
 # Personal vault input and documents
-Papers.md
 *.pdf
 
 # Obsidian local state and third-party plugin data

@@ -9,6 +9,7 @@ from typing import Any
 
 from .identifiers import canonical_key, identifier_keys, safe_title
 from .model import Paper
+from .schema import STATUS_PRIORITY
 
 
 REFERENCE_START = "<!-- papergraph:references:start -->"
@@ -90,8 +91,10 @@ class Vault:
         existing.aliases = sorted(
             {alias for alias in existing.aliases + incoming.aliases if alias}
         )
-        if incoming.status == "read":
-            existing.status = "read"
+        if STATUS_PRIORITY.get(incoming.status, -1) > STATUS_PRIORITY.get(
+            existing.status, -1
+        ):
+            existing.status = incoming.status
         existing.topics = sorted(set(existing.topics + incoming.topics))
         existing.references = list(
             dict.fromkeys(existing.references + incoming.references)

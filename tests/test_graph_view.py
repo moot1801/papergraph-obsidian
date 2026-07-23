@@ -58,12 +58,13 @@ class GraphMetricsTests(unittest.TestCase):
     def test_backlink_profile_spreads_small_integer_range(self):
         documents = [
             {"id": "read", "status": "read"},
+            {"id": "interest", "status": "interest"},
             *[
                 {"id": f"reference-{count}", "status": "reference"}
                 for count in range(9)
             ],
         ]
-        counts = {"read": 99}
+        counts = {"read": 99, "interest": 99}
         counts.update({f"reference-{count}": count for count in range(9)})
         metrics = CitationGraphMetrics(
             backlink_counts=counts,
@@ -74,6 +75,8 @@ class GraphMetricsTests(unittest.TestCase):
 
         self.assertEqual(properties["read"]["node_size"], 36)
         self.assertEqual(properties["read"]["graph_tier"], "read")
+        self.assertEqual(properties["interest"]["node_size"], 36)
+        self.assertEqual(properties["interest"]["graph_tier"], "interest")
         self.assertEqual(
             [properties[f"reference-{count}"]["node_size"] for count in range(9)],
             [6, 12, 21, 29, 38, 46, 55, 63, 72],
@@ -115,6 +118,7 @@ class GraphConfigTests(unittest.TestCase):
             self.assertIn("tag:#custom", queries)
             self.assertNotIn("[status:reference]", queries)
             self.assertIn("[status:read]", queries)
+            self.assertIn("[status:interest]", queries)
             self.assertIn("[graph_tier:hub]", queries)
 
 

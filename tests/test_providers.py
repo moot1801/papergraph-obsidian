@@ -181,6 +181,23 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(merged["field"], "Computer Science")
         self.assertTrue(merged["is_open_access"])
 
+    def test_merge_preserves_highest_root_status(self):
+        reference = _openalex_document(
+            {
+                "id": "https://openalex.org/W123",
+                "doi": "https://doi.org/10.1000/example",
+                "display_name": "Example Paper",
+                "authorships": [],
+                "ids": {},
+            },
+            status="reference",
+        )
+        interest = dict(reference, status="interest")
+        read = dict(reference, status="read")
+
+        self.assertEqual(_merge_documents(reference, interest)["status"], "interest")
+        self.assertEqual(_merge_documents(interest, read)["status"], "read")
+
 
 if __name__ == "__main__":
     unittest.main()

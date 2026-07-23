@@ -49,6 +49,15 @@ def _network_arguments(command: argparse.ArgumentParser) -> None:
     )
 
 
+def _status_argument(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "--status",
+        choices=("read", "interest"),
+        default=None,
+        help="루트 논문 상태(신규 기본값: read, 기존 루트: 현재 상태 유지)",
+    )
+
+
 def confirm_paper(document: dict, yes_paper: bool = False) -> bool:
     authors = document.get("authors") or []
     shown_authors = ", ".join(authors[:5]) if authors else "Unknown"
@@ -60,6 +69,7 @@ def confirm_paper(document: dict, yes_paper: bool = False) -> bool:
     print(f"- ID: {document['id']}")
     print(f"- 연도: {document.get('year') or 'Unknown'}")
     print(f"- 저자: {shown_authors}")
+    print(f"- 상태: {document.get('status') or 'Unknown'}")
     print(f"- 출처: {', '.join(document.get('sources') or []) or 'Unknown'}")
     if document.get("name"):
         print(f"- 별칭: {document['name']}")
@@ -113,12 +123,14 @@ def build_parser() -> argparse.ArgumentParser:
     fetch.add_argument("identifier", help="DOI 또는 arXiv ID")
     fetch.add_argument("--name", help="사용자 별칭")
     fetch.add_argument("--refresh", action="store_true", help="호환용 옵션")
+    _status_argument(fetch)
     _network_arguments(fetch)
 
     add = commands.add_parser("add", help="JSON 수집 후 Markdown 전체 렌더링")
     add.add_argument("identifier", help="DOI 또는 arXiv ID")
     add.add_argument("--name", help="사용자 별칭")
     add.add_argument("--refresh", action="store_true", help="호환용 옵션")
+    _status_argument(add)
     add.add_argument(
         "--yes-paper",
         action="store_true",
@@ -150,6 +162,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sync.add_argument("identifier")
     sync.add_argument("--name")
+    _status_argument(sync)
     _network_arguments(sync)
 
     keys = commands.add_parser("keys", help="Conda 환경의 API 키 프로필 관리")
@@ -301,7 +314,11 @@ def run(args: argparse.Namespace) -> int:
     graph = PaperGraph(args.vault, offline=args.offline, with_providers=True)
 
     if args.command == "fetch":
-        root, references = graph.fetch(args.identifier, name=args.name)
+        root, references = graph.fetch(
+            args.identifier,
+            name=args.name,
+            status=args.status,
+        )
         print(
             f"JSON 저장 완료: {root['display_name']}, "
             f"references {len(references)}개 "
@@ -313,6 +330,7 @@ def run(args: argparse.Namespace) -> int:
         result = graph.add(
             args.identifier,
             name=args.name,
+            status=args.status,
             confirm=lambda root: confirm_paper(root, args.yes_paper),
         )
         if result is None:
@@ -329,7 +347,11 @@ def run(args: argparse.Namespace) -> int:
 
     if args.command == "sync":
         print("경고: sync는 deprecated입니다. add --refresh를 사용하세요.")
-        root, references, _ = graph.add(args.identifier, name=args.name)
+        root, references, _ = graph.add(
+            args.identifier,
+            name=args.name,
+            status=args.status,
+        )
         print(
             f"생성 완료: {root['display_name']}, "
             f"references {len(references)}개 "

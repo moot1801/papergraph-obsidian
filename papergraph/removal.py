@@ -6,10 +6,8 @@ import hashlib
 import json
 from typing import Any
 
-from .schema import identity_keys, reference_collection, reference_entry
-
-
-PaperEntry = tuple[str, str, str]
+from .pipeline import PaperEntry
+from .schema import ROOT_STATUSES, identity_keys, reference_collection, reference_entry
 
 
 @dataclass
@@ -66,8 +64,8 @@ def build_removal_plan(
 ) -> RemovalPlan:
     target = _find_by_identity(documents, target_identity)
     target_keys = identity_keys(target)
-    listed_keys = {f"{kind}:{value}" for _, kind, value in entries}
-    if target.get("status") != "read" or not target_keys & listed_keys:
+    listed_keys = {f"{entry.kind}:{entry.value}" for entry in entries}
+    if target.get("status") not in ROOT_STATUSES or not target_keys & listed_keys:
         raise ValueError(
             "remove는 Papers.md에 등록된 루트 논문에만 사용할 수 있습니다: "
             f"{target['id']}"
@@ -76,13 +74,16 @@ def build_removal_plan(
     remaining_entries = [
         entry
         for entry in entries
-        if f"{entry[1]}:{entry[2]}" not in target_keys
+        if f"{entry.kind}:{entry.value}" not in target_keys
     ]
-    remaining_root_ids: set[str] = set()
+    remaining_root_statuses: dict[str, str] = {}
     by_id = {document["id"]: document for document in documents}
-    for _, kind, value in remaining_entries:
-        root = _find_by_identity(documents, f"{kind}:{value}")
-        remaining_root_ids.add(root["id"])
+    for entry in remaining_entries:
+        root = _find_by_identity(
+            documents, f"{entry.kind}:{entry.value}"
+        )
+        remaining_root_statuses[root["id"]] = entry.status
+    remaining_root_ids = set(remaining_root_statuses)
 
     referenced_ids = {
         reference["id"]
@@ -109,13 +110,13 @@ def build_removal_plan(
             continue
         updated = deepcopy(document)
         if document["id"] in remaining_root_ids:
-            updated["status"] = "read"
+            updated["status"] = remaining_root_statuses[document["id"]]
             updated["references"] = [
                 reference_entry(by_id[reference["id"]])
                 for reference in document["references"]
             ]
         else:
-            if document.get("status") == "read":
+            if document.get("status") in ROOT_STATUSES:
                 demoted_ids.append(document["id"])
             updated["status"] = "reference"
             updated["references"] = []

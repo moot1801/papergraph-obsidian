@@ -12,6 +12,7 @@ from .removal import RemovalPlan, build_removal_plan, removal_state_fingerprint
 from .renderer import PaperRenderer
 from .repository import PaperRepository, atomic_text
 from .schema import (
+    ROOT_STATUSES,
     identity_keys,
     note_path,
     reference_collection,
@@ -44,19 +45,29 @@ class PaperGraph:
             raise ValueError("입력은 DOI 또는 arXiv ID여야 합니다.")
         return kind, normalized
 
-    def _preserve_existing(self, document: dict[str, Any]) -> dict[str, Any]:
+    def _preserve_existing(
+        self,
+        document: dict[str, Any],
+        *,
+        root_status: str | None = None,
+    ) -> dict[str, Any]:
         existing = self.repository.find_by_identity(document)
-        if not existing:
-            return document
-        if existing.get("name") and not document.get("name"):
-            document["name"] = existing["name"]
-            document["display_name"] = existing["display_name"]
-        if existing.get("status") == "read" and document.get("status") == "reference":
-            document["status"] = "read"
-            document["references"] = existing.get("references", [])
-            document["reference_collection"] = existing.get(
-                "reference_collection", document["reference_collection"]
-            )
+        if existing:
+            if existing.get("name") and not document.get("name"):
+                document["name"] = existing["name"]
+                document["display_name"] = existing["display_name"]
+            if (
+                root_status is None
+                and existing.get("status") in ROOT_STATUSES
+                and document.get("status") == "reference"
+            ):
+                document["status"] = existing["status"]
+                document["references"] = existing.get("references", [])
+                document["reference_collection"] = existing.get(
+                    "reference_collection", document["reference_collection"]
+                )
+        if root_status is not None:
+            document["status"] = root_status
         document["note_path"] = note_path(
             document["id"], document["display_name"]
         )
@@ -66,13 +77,31 @@ class PaperGraph:
         return document
 
     def prepare(
-        self, identifier: str, name: str | None = None
+        self,
+        identifier: str,
+        name: str | None = None,
+        status: str | None = None,
     ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         if self.providers is None:
             raise RuntimeError("이 작업에는 학술 API 공급자가 필요합니다.")
         kind, normalized = self.parse_identifier(identifier)
-        root, references = self.providers.fetch(kind, normalized, name=name)
-        root = self._preserve_existing(root)
+        if status is not None and status not in ROOT_STATUSES:
+            raise ValueError("루트 논문 status는 read 또는 interest여야 합니다.")
+        root, references = self.providers.fetch(
+            kind,
+            normalized,
+            name=name,
+            status=status or "read",
+        )
+        existing = self.repository.find_by_identity(root)
+        root_status = status
+        if root_status is None:
+            root_status = (
+                str(existing["status"])
+                if existing and existing.get("status") in ROOT_STATUSES
+                else "read"
+            )
+        root = self._preserve_existing(root, root_status=root_status)
         prepared_references = [
             self._preserve_existing(reference) for reference in references
         ]
@@ -85,9 +114,12 @@ class PaperGraph:
         return root, prepared_references
 
     def fetch(
-        self, identifier: str, name: str | None = None
+        self,
+        identifier: str,
+        name: str | None = None,
+        status: str | None = None,
     ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-        root, references = self.prepare(identifier, name=name)
+        root, references = self.prepare(identifier, name=name, status=status)
         self.repository.save_all([*references, root])
         return root, references
 
@@ -98,9 +130,10 @@ class PaperGraph:
         self,
         identifier: str,
         name: str | None = None,
+        status: str | None = None,
         confirm: Callable[[dict[str, Any]], bool] | None = None,
     ) -> tuple[dict[str, Any], list[dict[str, Any]], list[Path]] | None:
-        root, references = self.prepare(identifier, name=name)
+        root, references = self.prepare(identifier, name=name, status=status)
         if confirm is not None and not confirm(root):
             return None
         source = self.repository.root / "Papers.md"
@@ -121,17 +154,28 @@ class PaperGraph:
         except ValueError as error:
             return [*errors, str(error)]
 
-        entry_ids = {f"{kind}:{value}" for _, kind, value in entries}
+        entry_ids = {f"{entry.kind}:{entry.value}" for entry in entries}
         roots = [
             document
             for document in self.repository.documents()
-            if document["status"] == "read"
+            if document["status"] in ROOT_STATUSES
         ]
         root_keys = [identity_keys(document) for document in roots]
-        for alias, kind, value in entries:
-            paper_id = f"{kind}:{value}"
-            if not any(paper_id in keys for keys in root_keys):
-                errors.append(f"기준 목록의 루트 JSON 없음: {alias} -> {paper_id}")
+        for entry in entries:
+            paper_id = f"{entry.kind}:{entry.value}"
+            matched = next(
+                (root for root, keys in zip(roots, root_keys) if paper_id in keys),
+                None,
+            )
+            if matched is None:
+                errors.append(
+                    f"기준 목록의 루트 JSON 없음: {entry.alias} -> {paper_id}"
+                )
+            elif matched["status"] != entry.status:
+                errors.append(
+                    f"기준 목록과 status 불일치: {entry.alias} -> "
+                    f"{entry.status} != {matched['status']}"
+                )
         for document, keys in zip(roots, root_keys):
             if not entry_ids & keys:
                 errors.append(f"Papers.md 루트 누락: {document['id']}")
@@ -179,9 +223,15 @@ class PaperGraph:
             raise ValueError(f"마이그레이션할 DOI/arXiv 항목이 없습니다: {source}")
 
         prepared: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
-        for name, kind, value in entries:
-            identifier = f"{kind}:{value}"
-            prepared.append(self.prepare(identifier, name=name))
+        for entry in entries:
+            identifier = f"{entry.kind}:{entry.value}"
+            prepared.append(
+                self.prepare(
+                    identifier,
+                    name=entry.alias,
+                    status=entry.status,
+                )
+            )
 
         backup = self.repository.backup_generated_state()
         if self.repository.data_dir.exists():
