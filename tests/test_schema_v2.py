@@ -32,6 +32,19 @@ class SchemaV2Tests(unittest.TestCase):
         self.assertEqual(titled["display_name"], "Full Paper Title")
         self.assertEqual(identifier_only["display_name"], "openalex:W123")
 
+    def test_status_tag_is_managed_and_custom_tags_are_preserved(self):
+        paper = make_document(
+            ids={"doi": "10.1000/tags"},
+            title="Tagged Paper",
+            year=2024,
+            authors=[],
+            status="interest",
+            tags=["read", "survey", "group1", "survey"],
+        )
+
+        self.assertEqual(paper["tags"], ["interest", "survey", "group1"])
+        self.assertEqual(validate_document(paper), [])
+
     def test_id_path_and_reference_entry(self):
         paper = make_document(
             ids={"doi": "10.1000/example"},

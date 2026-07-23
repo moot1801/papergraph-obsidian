@@ -39,6 +39,7 @@ class RendererV2Tests(unittest.TestCase):
             year=2025,
             authors=["Example Author"],
             status="read",
+            tags=["survey", "group1"],
             references=[reference_entry(reference)],
             citation_count=42,
             citation_count_source="openalex",
@@ -64,12 +65,16 @@ class RendererV2Tests(unittest.TestCase):
         self.assertIn("backlink_count: 0", text)
         self.assertIn('backlink_tier: "read"', text)
         self.assertIn("node_size: 36", text)
+        self.assertIn('  - "read"', text)
+        self.assertIn('  - "survey"', text)
+        self.assertIn('  - "group1"', text)
         reference_text = (self.root / reference["note_path"]).read_text(
             encoding="utf-8"
         )
         self.assertIn("backlink_count: 1", reference_text)
         self.assertIn('backlink_tier: "base"', reference_text)
         self.assertIn("node_size: 12", reference_text)
+        self.assertIn('  - "reference"', reference_text)
         self.assertIn('primary_topic: "Computer Vision"', text)
         self.assertIn("is_open_access: true", text)
 

@@ -38,6 +38,10 @@ authors:
 authors: []
 {% endif %}
 status: {{ status | yaml_quote }}
+tags:
+{% for tag in tags %}
+  - {{ tag | yaml_quote }}
+{% endfor %}
 reference_status: {{ reference_collection.status | yaml_quote }}
 ---
 

@@ -15,6 +15,7 @@ from .schema import (
     ROOT_STATUSES,
     identity_keys,
     note_path,
+    paper_tags,
     reference_collection,
     reference_entry,
     validate_document,
@@ -68,6 +69,11 @@ class PaperGraph:
                 )
         if root_status is not None:
             document["status"] = root_status
+        existing_tags = existing.get("tags", []) if existing else []
+        document["tags"] = paper_tags(
+            str(document["status"]),
+            existing_tags or document.get("tags", []),
+        )
         document["note_path"] = note_path(
             document["id"], document["display_name"]
         )
@@ -81,6 +87,7 @@ class PaperGraph:
         identifier: str,
         name: str | None = None,
         status: str | None = None,
+        tags: tuple[str, ...] | list[str] | None = None,
     ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         if self.providers is None:
             raise RuntimeError("이 작업에는 학술 API 공급자가 필요합니다.")
@@ -102,6 +109,8 @@ class PaperGraph:
                 else "read"
             )
         root = self._preserve_existing(root, root_status=root_status)
+        if tags is not None:
+            root["tags"] = paper_tags(root_status, tags)
         prepared_references = [
             self._preserve_existing(reference) for reference in references
         ]
@@ -133,12 +142,25 @@ class PaperGraph:
         status: str | None = None,
         confirm: Callable[[dict[str, Any]], bool] | None = None,
     ) -> tuple[dict[str, Any], list[dict[str, Any]], list[Path]] | None:
-        root, references = self.prepare(identifier, name=name, status=status)
+        source = self.repository.root / "Papers.md"
+        entries = parse_papers_list(source) if source.exists() else []
+        kind, normalized = self.parse_identifier(identifier)
+        entry = next(
+            (
+                value
+                for value in entries
+                if value.kind == kind and value.value == normalized
+            ),
+            None,
+        )
+        root, references = self.prepare(
+            identifier,
+            name=name,
+            status=status,
+            tags=entry.tags if entry else None,
+        )
         if confirm is not None and not confirm(root):
             return None
-        source = self.repository.root / "Papers.md"
-        if source.exists():
-            parse_papers_list(source)
         self.repository.save_all([*references, root])
         paths = self.render_all()
         upsert_papers_list(source, root)
@@ -175,6 +197,13 @@ class PaperGraph:
                 errors.append(
                     f"기준 목록과 status 불일치: {entry.alias} -> "
                     f"{entry.status} != {matched['status']}"
+                )
+            elif paper_tags(
+                entry.status, matched.get("tags", [])
+            ) != paper_tags(entry.status, entry.tags):
+                errors.append(
+                    f"기준 목록과 tags 불일치: {entry.alias} -> "
+                    f"{', '.join(entry.tags) or '사용자 태그 없음'}"
                 )
         for document, keys in zip(roots, root_keys):
             if not entry_ids & keys:
@@ -230,6 +259,7 @@ class PaperGraph:
                     identifier,
                     name=entry.alias,
                     status=entry.status,
+                    tags=entry.tags,
                 )
             )
 
@@ -247,6 +277,9 @@ class PaperGraph:
         merged_references = merge_document_list(all_documents)
         for document in merged_references:
             document["status"] = "reference"
+            document["tags"] = paper_tags(
+                "reference", document.get("tags", [])
+            )
             document["references"] = []
             document["reference_collection"] = reference_collection()
         by_id = {document["id"]: document for document in merged_references}

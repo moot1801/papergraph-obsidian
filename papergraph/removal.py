@@ -7,7 +7,13 @@ import json
 from typing import Any
 
 from .pipeline import PaperEntry
-from .schema import ROOT_STATUSES, identity_keys, reference_collection, reference_entry
+from .schema import (
+    ROOT_STATUSES,
+    identity_keys,
+    paper_tags,
+    reference_collection,
+    reference_entry,
+)
 
 
 @dataclass
@@ -111,6 +117,9 @@ def build_removal_plan(
         updated = deepcopy(document)
         if document["id"] in remaining_root_ids:
             updated["status"] = remaining_root_statuses[document["id"]]
+            updated["tags"] = paper_tags(
+                updated["status"], updated.get("tags", [])
+            )
             updated["references"] = [
                 reference_entry(by_id[reference["id"]])
                 for reference in document["references"]
@@ -119,6 +128,9 @@ def build_removal_plan(
             if document.get("status") in ROOT_STATUSES:
                 demoted_ids.append(document["id"])
             updated["status"] = "reference"
+            updated["tags"] = paper_tags(
+                "reference", updated.get("tags", [])
+            )
             updated["references"] = []
             updated["reference_collection"] = reference_collection()
         remaining_documents.append(updated)

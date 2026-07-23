@@ -7,7 +7,7 @@ from typing import Any
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from .repository import PaperRepository, atomic_text
-from .schema import validate_document
+from .schema import paper_tags, validate_document
 
 
 class PaperRenderer:
@@ -58,7 +58,12 @@ class PaperRenderer:
         if errors:
             raise ValueError("; ".join(errors))
         template = self.environment.get_template("paper.md.j2")
-        context = self.OPTIONAL_METADATA | value | (derived_metadata or {})
+        context = (
+            self.OPTIONAL_METADATA
+            | value
+            | {"tags": paper_tags(str(value["status"]), value.get("tags", []))}
+            | (derived_metadata or {})
+        )
         rendered = template.render(**context)
         return rendered.rstrip() + "\n"
 

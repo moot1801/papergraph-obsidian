@@ -197,16 +197,19 @@ class PaperEntry(NamedTuple):
     kind: str
     value: str
     status: str = "read"
+    tags: tuple[str, ...] = ()
 
 
 PAPER_LINE_RE = re.compile(
-    r"^-\s+(?P<alias>.+?)\s+:\s+(?P<kind>DOI|ARXIV)\s*:\s*(?P<value>\S+)\s*$",
+    r"^-\s+(?P<alias>.+?)\s+:\s+(?P<kind>DOI|ARXIV)\s*:\s*"
+    r"(?P<value>[^\s|]+)"
+    r"(?:\s*\|\s*TAGS\s*:\s*(?P<tags>.*?))?\s*$",
     re.IGNORECASE,
 )
 PAPERS_HEADER = (
     "# Papers\n\n"
-    "<!-- 형식: - 별칭 또는 제목 : DOI:10.xxxx/xxxx | "
-    "ARXIV:2401.00001 -->\n"
+    "<!-- 형식: - 별칭 : DOI:10.xxxx/xxxx [| TAGS:tag1, tag2] 또는 "
+    "- 별칭 : ARXIV:2401.00001 [| TAGS:tag1, tag2] -->\n"
 )
 PAPER_SECTIONS = {"read": "Read", "interest": "Interest"}
 
@@ -251,6 +254,24 @@ def parse_papers_list(path: Path) -> list[PaperEntry]:
             value = normalize_arxiv(raw_value)
         if not alias:
             raise ValueError(f"{path}:{line_number}: 별칭 또는 제목이 비어 있습니다.")
+        raw_tags = match.group("tags")
+        tags: list[str] = []
+        seen_tags: set[str] = set()
+        if raw_tags is not None:
+            if not raw_tags.strip():
+                raise ValueError(f"{path}:{line_number}: TAGS 값이 비어 있습니다.")
+            for raw_tag in raw_tags.split(","):
+                tag = raw_tag.strip().removeprefix("#")
+                if not tag or any(character.isspace() for character in tag):
+                    raise ValueError(
+                        f"{path}:{line_number}: 유효하지 않은 태그입니다: {raw_tag}"
+                    )
+                key_tag = tag.casefold()
+                if key_tag in {"read", "interest", "reference"}:
+                    continue
+                if key_tag not in seen_tags:
+                    tags.append(tag)
+                    seen_tags.add(key_tag)
         key = (kind, value)
         if key in seen:
             raise ValueError(
@@ -258,7 +279,9 @@ def parse_papers_list(path: Path) -> list[PaperEntry]:
                 f"{seen[key]}행과 중복됩니다."
             )
         seen[key] = line_number
-        entries.append(PaperEntry(alias, kind, value, current_status))
+        entries.append(
+            PaperEntry(alias, kind, value, current_status, tuple(tags))
+        )
     return entries
 
 
@@ -276,12 +299,16 @@ def format_papers_list(
     lines = [PAPERS_HEADER.rstrip(), ""]
     for status, heading in PAPER_SECTIONS.items():
         lines.extend([f"## {heading}", ""])
-        lines.extend(
-            f"- {' '.join(entry.alias.split())} : "
-            f"{entry.kind.upper()}:{entry.value}"
-            for entry in normalized
-            if entry.status == status
-        )
+        for entry in normalized:
+            if entry.status != status:
+                continue
+            line = (
+                f"- {' '.join(entry.alias.split())} : "
+                f"{entry.kind.upper()}:{entry.value}"
+            )
+            if entry.tags:
+                line += f" | TAGS:{', '.join(entry.tags)}"
+            lines.append(line)
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
@@ -303,8 +330,25 @@ def upsert_papers_list(path: Path, document: dict[str, Any]) -> bool:
     status = str(document.get("status") or "")
     if status not in PAPER_SECTIONS:
         raise ValueError("Papers.md에는 read 또는 interest 논문만 기록할 수 있습니다.")
+    document_tags = tuple(
+        str(tag)
+        for tag in document.get("tags", [])
+        if str(tag).casefold() not in {"read", "interest", "reference"}
+    )
+    matched_tags = next(
+        (
+            entry.tags
+            for entry in entries
+            if (entry.kind, entry.value) in identities
+        ),
+        (),
+    )
     replacement = PaperEntry(
-        str(alias), preferred_kind, preferred_value, status
+        str(alias),
+        preferred_kind,
+        preferred_value,
+        status,
+        document_tags or matched_tags,
     )
     updated: list[PaperEntry] = []
     replaced = False
@@ -346,7 +390,7 @@ def import_list(vault: Vault, path: Path, providers: Providers) -> tuple[int, in
     imported = 0
     failures = 0
     for entry in entries:
-        alias, kind, value, status = entry
+        alias, kind, value, status, _tags = entry
         try:
             paper = providers.lookup(kind, value, status=status)
         except (ProviderError, ValueError) as error:

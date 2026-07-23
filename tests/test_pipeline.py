@@ -102,6 +102,29 @@ class PipelineTests(unittest.TestCase):
         self.assertIn("## Read", text)
         self.assertIn("## Interest", text)
 
+    def test_papers_sections_round_trip_custom_tags(self):
+        source = self.root / "Papers.md"
+        source.write_text(
+            "# Papers\n\n## Read\n\n"
+            "- Tagged : DOI:10.1000/tagged | "
+            "TAGS:gaussian-splatting, survey, read\n\n"
+            "## Interest\n",
+            encoding="utf-8",
+        )
+
+        entries = parse_papers_list(source)
+
+        self.assertEqual(
+            entries,
+            [
+                PaperEntry(
+                    "Tagged", "doi", "10.1000/tagged", "read",
+                    ("gaussian-splatting", "survey"),
+                )
+            ],
+        )
+        self.assertIn("TAGS:gaussian-splatting, survey", format_papers_list(entries))
+
     def test_parse_rejects_duplicate_across_status_sections(self):
         source = self.root / "Papers.md"
         source.write_text(

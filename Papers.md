@@ -1,6 +1,6 @@
 # Papers
 
-<!-- 형식: - 별칭 또는 제목 : DOI:10.xxxx/xxxx | ARXIV:2401.00001 -->
+<!-- 형식: - 별칭 또는 제목 : DOI:10.xxxx/xxxx | ARXIV:2401.00001 | TAGS:tag1, tag2 -->
 
 ## Read
 

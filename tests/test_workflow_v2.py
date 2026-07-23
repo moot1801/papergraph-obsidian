@@ -281,7 +281,8 @@ class WorkflowV2Tests(unittest.TestCase):
         graph.providers = FakeCitationProviders()
         (self.root / "Papers.md").write_text(
             "# Papers\n\n## Read\n\n## Interest\n\n"
-            "- Interesting : DOI:10.1000/interest\n",
+            "- Interesting : DOI:10.1000/interest | "
+            "TAGS:slam, survey\n",
             encoding="utf-8",
         )
 
@@ -290,7 +291,12 @@ class WorkflowV2Tests(unittest.TestCase):
         root = graph.repository.get("doi:10.1000/interest")
         self.assertIsNotNone(root)
         self.assertEqual(root["status"], "interest")
+        self.assertEqual(root["tags"], ["interest", "slam", "survey"])
         self.assertEqual(len(root["references"]), 2)
+        note = (self.root / root["note_path"]).read_text(encoding="utf-8")
+        self.assertIn('  - "interest"', note)
+        self.assertIn('  - "slam"', note)
+        self.assertIn('  - "survey"', note)
         self.assertEqual(graph.validate(require_notes=True), [])
 
 

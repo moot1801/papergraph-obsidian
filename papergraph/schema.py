@@ -17,6 +17,25 @@ ROOT_STATUSES = {"read", "interest"}
 STATUS_PRIORITY = {"reference": 0, "interest": 1, "read": 2}
 
 
+def paper_tags(
+    status: str,
+    tags: list[str] | tuple[str, ...] | None = None,
+) -> list[str]:
+    """현재 status 태그를 앞에 두고 사용자 태그를 정규화한다."""
+
+    result = [status]
+    seen = {value.casefold() for value in PAPER_STATUSES}
+    for value in tags or []:
+        tag = str(value).strip().removeprefix("#")
+        if not tag or tag.casefold() in seen:
+            continue
+        if any(character.isspace() for character in tag) or "," in tag:
+            raise ValueError(f"태그에는 공백이나 쉼표를 사용할 수 없습니다: {value}")
+        seen.add(tag.casefold())
+        result.append(tag)
+    return result
+
+
 def empty_ids() -> dict[str, str | None]:
     return {field: None for field in ID_FIELDS}
 
@@ -131,6 +150,7 @@ def make_document(
     is_open_access: bool | None = None,
     pdf_url: str | None = None,
     is_retracted: bool | None = None,
+    tags: list[str] | tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
     normalized_ids = normalize_ids(ids)
     paper_id = canonical_id(normalized_ids, unresolved_seed=unresolved_seed)
@@ -165,6 +185,7 @@ def make_document(
         "pdf_url": pdf_url,
         "is_retracted": is_retracted,
         "status": status,
+        "tags": paper_tags(status, tags),
         "references": references or [],
         "reference_collection": collection or reference_collection(),
         "sources": sorted(set(sources or [])),
@@ -229,6 +250,20 @@ def validate_document(value: dict[str, Any]) -> list[str]:
         errors.append(
             "status는 read, interest 또는 reference 중 하나여야 합니다."
         )
+    tags = value.get("tags")
+    if tags is not None:
+        if not isinstance(tags, list) or not all(
+            isinstance(tag, str) for tag in tags
+        ):
+            errors.append("tags는 문자열 배열이어야 합니다.")
+        else:
+            try:
+                if tags != paper_tags(str(value.get("status")), tags):
+                    errors.append(
+                        "tags는 현재 status 태그로 시작하고 중복이 없어야 합니다."
+                    )
+            except ValueError as error:
+                errors.append(str(error))
     for field in ("citation_count", "reference_count"):
         metric = value.get(field)
         if metric is not None and (
