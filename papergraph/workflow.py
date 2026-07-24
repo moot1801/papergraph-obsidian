@@ -144,21 +144,22 @@ class PaperGraph:
     ) -> tuple[dict[str, Any], list[dict[str, Any]], list[Path]] | None:
         source = self.repository.root / "Papers.md"
         entries = parse_papers_list(source) if source.exists() else []
-        kind, normalized = self.parse_identifier(identifier)
-        entry = next(
-            (
-                value
-                for value in entries
-                if value.kind == kind and value.value == normalized
-            ),
-            None,
-        )
         root, references = self.prepare(
             identifier,
             name=name,
             status=status,
-            tags=entry.tags if entry else None,
         )
+        root_keys = identity_keys(root)
+        entry = next(
+            (
+                value
+                for value in entries
+                if f"{value.kind}:{value.value}" in root_keys
+            ),
+            None,
+        )
+        if entry is not None:
+            root["tags"] = paper_tags(str(root["status"]), entry.tags)
         if confirm is not None and not confirm(root):
             return None
         self.repository.save_all([*references, root])
