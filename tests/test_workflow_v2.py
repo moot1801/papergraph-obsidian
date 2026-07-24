@@ -194,6 +194,38 @@ class WorkflowV2Tests(unittest.TestCase):
         )
         self.assertEqual(graph.repository.validate(require_notes=True), [])
 
+    def test_render_all_applies_papers_tags_without_network(self):
+        graph = PaperGraph(self.root, with_providers=False)
+        root = make_document(
+            ids={
+                "doi": "10.1000/render-tags",
+                "arxiv": "2401.00001",
+            },
+            title="Tagged Root",
+            year=2024,
+            authors=[],
+            status="read",
+            tags=["old-tag"],
+            sources=["fake"],
+        )
+        graph.repository.save(root)
+        (self.root / "Papers.md").write_text(
+            "# Papers\n\n## Read\n\n"
+            "- Tagged : ARXIV:2401.00001 | TAGS:survey, group1\n\n"
+            "## Interest\n",
+            encoding="utf-8",
+        )
+
+        graph.render_all()
+
+        stored = graph.repository.get(root["id"])
+        self.assertIsNotNone(stored)
+        self.assertEqual(stored["tags"], ["read", "survey", "group1"])
+        note = (self.root / root["note_path"]).read_text(encoding="utf-8")
+        self.assertIn('  - "read"', note)
+        self.assertIn('  - "survey"', note)
+        self.assertIn('  - "group1"', note)
+
     def test_add_interest_collects_references_and_updates_source(self):
         graph = PaperGraph(self.root, with_providers=False)
         graph.providers = FakeCitationProviders()
@@ -373,6 +405,29 @@ class WorkflowV2Tests(unittest.TestCase):
         self.assertIn('  - "slam"', note)
         self.assertIn('  - "survey"', note)
         self.assertEqual(graph.validate(require_notes=True), [])
+
+    def test_migration_renders_tags_from_explicit_source(self):
+        graph = PaperGraph(self.root, with_providers=False)
+        graph.providers = FakeCitationProviders()
+        (self.root / "Papers.md").write_text(
+            "# Papers\n\n## Read\n\n"
+            "- Stale : DOI:10.1000/interest | TAGS:stale\n\n"
+            "## Interest\n",
+            encoding="utf-8",
+        )
+        source = self.root / "Imported.md"
+        source.write_text(
+            "# Papers\n\n## Read\n\n## Interest\n\n"
+            "- Interesting : DOI:10.1000/interest | TAGS:slam, selected\n",
+            encoding="utf-8",
+        )
+
+        graph.migrate_all(source)
+
+        root = graph.repository.get("doi:10.1000/interest")
+        self.assertIsNotNone(root)
+        self.assertEqual(root["status"], "interest")
+        self.assertEqual(root["tags"], ["interest", "slam", "selected"])
 
 
 if __name__ == "__main__":

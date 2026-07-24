@@ -68,11 +68,11 @@ tags:
 | interest 논문 추가 | `python -m papergraph add '<ID>' --name '<별칭>' --status interest` |
 | 제거 계획 확인 | `python -m papergraph remove '<ID>' --dry-run` |
 | 루트 논문 안전 제거 | `python -m papergraph remove '<ID>'` |
-| 기존 JSON으로 노트·그래프 다시 생성 | `python -m papergraph render --all` |
+| `Papers.md` 태그 반영 및 노트·그래프 다시 생성 | `python -m papergraph render --all` |
 | `Papers.md`에서 전체 환경 재구축 | `python -m papergraph migrate --all` |
 | 기준 목록·JSON·노트·링크 검사 | `python -m papergraph validate` |
 
-`render --all`은 네트워크 없이 기존 JSON을 렌더링합니다. `migrate --all`은 `Papers.md`를 기준으로 API에서 다시 수집하고 JSON과 노트를 재구축합니다.
+`render --all`은 네트워크 없이 `Papers.md`의 사용자 태그를 기존 루트 JSON에 반영한 뒤 노트와 그래프를 다시 생성합니다. 논문 metadata와 references는 기존 JSON을 사용합니다. `migrate --all`은 `Papers.md`를 기준으로 API에서 다시 수집하고 JSON과 노트를 재구축합니다.
 
 ## Graph View 준비
 

@@ -132,7 +132,32 @@ class PaperGraph:
         self.repository.save_all([*references, root])
         return root, references
 
-    def render_all(self) -> list[Path]:
+    def render_all(self, source: Path | None = None) -> list[Path]:
+        source = source or self.repository.root / "Papers.md"
+        if source.exists():
+            entries = parse_papers_list(source)
+            documents = self.repository.documents()
+            changed: list[dict[str, Any]] = []
+            for document in documents:
+                if document["status"] not in ROOT_STATUSES:
+                    continue
+                document_keys = identity_keys(document)
+                entry = next(
+                    (
+                        value
+                        for value in entries
+                        if f"{value.kind}:{value.value}" in document_keys
+                    ),
+                    None,
+                )
+                if entry is None:
+                    continue
+                tags = paper_tags(str(document["status"]), entry.tags)
+                if document.get("tags") != tags:
+                    document["tags"] = tags
+                    changed.append(document)
+            if changed:
+                self.repository.save_all(changed)
         return self.graph_sync.sync()
 
     def add(
@@ -238,7 +263,7 @@ class PaperGraph:
         try:
             atomic_text(source, format_papers_list(plan.remaining_entries))
             self.repository.replace_all(plan.remaining_documents)
-            self.render_all()
+            self.render_all(source)
             errors = self.validate(require_notes=True)
             if errors:
                 raise RuntimeError("제거 후 검증 실패: " + "; ".join(errors))
@@ -298,7 +323,7 @@ class PaperGraph:
         ]
         try:
             self.repository.save_all([*reference_only, *roots])
-            self.render_all()
+            self.render_all(source)
             atomic_text(source, format_papers_list(entries))
         except Exception:
             self.repository.restore_backup(backup)
