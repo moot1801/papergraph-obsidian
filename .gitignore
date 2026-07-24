@@ -21,6 +21,8 @@ papers/
 
 # Obsidian local state and third-party plugin data
 .obsidian/
+obsidian-plugin/papergraph-dynamic-graph/node_modules/
+obsidian-plugin/papergraph-dynamic-graph/dist/
 .reference-map/
 
 # Operating system and editor files

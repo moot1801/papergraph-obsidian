@@ -2,7 +2,20 @@
 
 ## 준비
 
-노드별 크기를 적용하려면 Obsidian Community Plugin **Custom Node Size**를 설치하고 활성화한 뒤 플러그인이 읽을 속성을 `node_size`로 설정합니다.
+저장소에 포함된 **PaperGraph Dynamic Graph** 플러그인을 설치합니다.
+
+```bash
+conda run -n papergraph npm ci --prefix obsidian-plugin/papergraph-dynamic-graph
+bash scripts/install-obsidian-plugin.sh
+```
+
+Obsidian의 커뮤니티 플러그인 설정에서 다음 상태를 확인한 뒤 Obsidian을 다시 로드합니다.
+
+| 플러그인 | 상태 |
+|---|---|
+| PaperGraph Dynamic Graph | 활성 |
+| Custom Node Size | 비활성 |
+| Graph Presets | 기존 설정 유지 |
 
 PaperGraph는 `add`, `remove`, `migrate --all`, `render --all` 이후 다음 항목을 동기화합니다.
 
@@ -18,12 +31,14 @@ PaperGraph는 `add`, `remove`, `migrate --all`, `render --all` 이후 다음 항
 | `interest` | 36 고정 | 파란색 |
 | `reference` | 백링크에 따라 6~72 | `none`부터 `hub`까지 7단계 |
 
-reference 백링크는 로컬 PaperGraph 논문 노드에서 들어오는 고유 인용 edge만 계산합니다.
+플러그인이 활성화되면 reference 백링크는 **현재 각 Graph View에 표시된 PaperGraph 논문 노드**에서 들어오는 고유 인용 edge만 계산합니다.
 
 - 중복 reference는 한 번만 계산합니다.
 - 자기 참조와 로컬에 없는 대상은 제외합니다.
+- 필터로 숨겨진 source와 target은 모두 제외합니다.
 - 양수 고유 백링크 값에 dense rank를 적용합니다.
 - 작은 정수 차이가 많은 분포에서도 크기와 티어가 구분됩니다.
+- Graph 탭이 여러 개면 각 탭의 보이는 노드 집합을 독립적으로 계산합니다.
 
 `backlink_*`, `graph_*`, `node_size`는 렌더링 시 다시 계산되는 파생 속성입니다. 원본 API JSON에는 저장하지 않습니다.
 
@@ -41,16 +56,19 @@ reference 백링크는 로컬 PaperGraph 논문 노드에서 들어오는 고유
 
 상태는 노드의 역할을 나타내고, 사용자 태그는 분야·논문 유형·임의 그룹을 나타냅니다. 한 `read` 논문을 `gaussian-splatting`, `slam`, `survey`처럼 여러 그룹에 포함할 수 있습니다.
 
-## 현재 필터 제한
+## 필터와 Graph Presets
 
-현재 `node_size`와 `graph_tier`는 저장된 전체 PaperGraph 그래프에서 계산됩니다. Obsidian 기본 필터가 일부 노드를 숨겨도 표시된 부분 그래프만으로 백링크를 다시 계산하지 않습니다.
+PaperGraph Dynamic Graph는 Graph renderer가 필터를 적용해 만든 노드 목록을 기준으로 유도 부분 그래프를 계산합니다. 따라서 기본 Graph 필터나 Graph Presets로 프리셋을 바꾸면 표시된 논문의 범위에 맞춰 reference 크기와 티어 색상이 다시 정해집니다.
 
-따라서 필터는 노드 표시 범위와 기본 색상 그룹에는 적용되지만, reference의 상대 크기·티어는 전체 그래프 기준을 유지합니다. 필터 변경에 따른 실시간 재계산은 현재 기능에 포함되지 않습니다.
+Graph Presets는 필터·배치·Graph 옵션을 관리하고, PaperGraph Dynamic Graph는 계산된 노드의 크기와 색상만 관리합니다. PaperGraph 논문의 색상은 Obsidian Graph 색상 그룹보다 우선하며, 논문이 아닌 노드는 기존 색상을 유지합니다.
 
 ## Obsidian 설정 주의사항
 
 - PaperGraph는 기존 링크 거리, 반발력 등 관리하지 않는 사용자 설정을 유지합니다.
 - 기존 사용자 색상 그룹은 PaperGraph 관리 query와 충돌하지 않으면 유지합니다.
+- Custom Node Size를 함께 활성화하면 `node.weight`를 계속 덮어써 동적 크기와 충돌합니다.
+- 다른 노드 색상 변경 플러그인과 함께 사용하면 마지막으로 적용된 색상이 표시될 수 있습니다.
+- Graph renderer는 Obsidian의 공개 Plugin API가 아니므로 Obsidian 업데이트 후 크기나 색상이 적용되지 않으면 플러그인 호환성 점검이 필요합니다.
 - `Papers.md`와 `.papergraph`는 기본 Graph 검색에서 제외합니다.
 - Obsidian이 실행 중이면 메모리의 이전 `graph.json` 설정을 다시 저장할 수 있습니다.
 - 최초 적용이나 색상 규칙 변경 시 Obsidian을 종료하고 `render --all`을 실행한 뒤 다시 여는 것이 안전합니다.

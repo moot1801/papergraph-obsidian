@@ -76,9 +76,14 @@ tags:
 
 ## Graph View 준비
 
-노드 크기를 적용하려면 Obsidian Community Plugin **Custom Node Size**를 설치하고 `node_size` 속성을 사용하도록 설정합니다. PaperGraph는 렌더링할 때 백링크 지표와 `.obsidian/graph.json`의 색상 그룹을 갱신합니다.
+필터 결과에 맞춰 노드 크기와 색상을 다시 계산하려면 저장소에 포함된 **PaperGraph Dynamic Graph** 플러그인을 설치합니다.
 
-현재 지표는 저장된 전체 PaperGraph 인용 그래프를 기준으로 계산됩니다. Obsidian 기본 필터로 일부 노드만 표시해도 크기와 색상이 필터 결과에 맞춰 실시간 재계산되지는 않습니다. 자세한 설정과 제한은 [Graph View 가이드](docs/graph-view.md)를 참고하세요.
+```bash
+conda run -n papergraph npm ci --prefix obsidian-plugin/papergraph-dynamic-graph
+bash scripts/install-obsidian-plugin.sh
+```
+
+Obsidian에서 **Custom Node Size는 비활성화**하고 **PaperGraph Dynamic Graph는 활성화**하세요. Graph Presets와 기본 Graph 필터는 그대로 사용할 수 있습니다. 자세한 계산 기준과 주의사항은 [Graph View 가이드](docs/graph-view.md)를 참고하세요.
 
 ## 문서
 

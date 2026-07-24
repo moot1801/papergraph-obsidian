@@ -1,0 +1,9 @@
+{
+  "id": "papergraph-dynamic-graph",
+  "name": "PaperGraph Dynamic Graph",
+  "version": "0.1.0",
+  "minAppVersion": "1.4.0",
+  "description": "Recompute PaperGraph node size and color from the currently visible native Graph View subgraph.",
+  "author": "PaperGraph",
+  "isDesktopOnly": true
+}
