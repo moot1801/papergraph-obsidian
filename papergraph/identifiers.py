@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import re
-from pathlib import Path
 from urllib.parse import unquote
 
 
@@ -46,18 +45,7 @@ def canonical_id(
     raise ValueError("canonical ID를 만들 식별자가 없습니다.")
 
 
-def extract_identifiers(text: str) -> tuple[str | None, str | None]:
-    doi_match = DOI_RE.search(text)
-    arxiv_match = ARXIV_RE.search(text)
-    doi = normalize_doi(doi_match.group(0)) if doi_match else None
-    arxiv = normalize_arxiv(arxiv_match.group(0)) if arxiv_match else None
-    return doi, arxiv
-
-
 def classify_input(value: str) -> tuple[str, str]:
-    path = Path(value).expanduser()
-    if path.suffix.lower() == ".pdf" and path.exists():
-        return "pdf", str(path.resolve())
     try:
         return "doi", normalize_doi(value)
     except ValueError:
@@ -66,17 +54,6 @@ def classify_input(value: str) -> tuple[str, str]:
         return "arxiv", normalize_arxiv(value)
     except ValueError:
         return "title", value.strip()
-
-
-def identifier_keys(paper: dict[str, object]) -> list[str]:
-    keys: list[str] = []
-    if paper.get("doi"):
-        keys.append(f"doi:{normalize_doi(str(paper['doi']))}")
-    if paper.get("arxiv"):
-        keys.append(f"arxiv:{normalize_arxiv(str(paper['arxiv']))}")
-    if paper.get("semantic_scholar_id"):
-        keys.append(f"s2:{str(paper['semantic_scholar_id']).strip()}")
-    return keys
 
 
 def canonical_key(value: str) -> str:

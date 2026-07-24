@@ -6,7 +6,11 @@ from typing import Any, Callable
 
 from .graph_sync import GraphSynchronizer
 from .identifiers import classify_input
-from .pipeline import format_papers_list, parse_papers_list, upsert_papers_list
+from .papers_source import (
+    format_papers_list,
+    parse_papers_list,
+    upsert_papers_list,
+)
 from .providers import CitationProviders, merge_document_list
 from .removal import RemovalPlan, build_removal_plan, removal_state_fingerprint
 from .renderer import PaperRenderer

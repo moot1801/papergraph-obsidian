@@ -62,6 +62,10 @@ class CliTests(unittest.TestCase):
         self.assertTrue(args.yes_paper)
         self.assertEqual(args.status, "interest")
 
+    def test_render_parser_requires_all(self):
+        args = build_parser().parse_args(["render", "--all"])
+        self.assertTrue(args.all)
+
     def test_remove_parser_supports_dry_run_and_yes(self):
         args = build_parser().parse_args(
             ["remove", "10.1000/example", "--dry-run", "--yes"]

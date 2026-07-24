@@ -59,10 +59,10 @@ python -m papergraph add '10.1000/example' --name '관심 논문' --status inter
 | 명령 | 기준 | 네트워크 | 결과 |
 |---|---|---:|---|
 | `fetch <ID>` | 외부 API | 사용 | JSON만 수집·갱신 |
-| `render --all` | 기존 JSON | 미사용 | 모든 노트, 백링크 속성, Graph 설정 재생성 |
+| `render --all` | `Papers.md`와 기존 JSON | 미사용 | 사용자 태그, 모든 노트, 백링크 속성, Graph 설정 재생성 |
 | `migrate --all` | `Papers.md`와 외부 API | 사용 | JSON과 노트 전체 재구축 |
 
-템플릿 변경이나 기본 상태 태그만 반영하려면 `render --all`을 사용합니다. `Papers.md`의 사용자 태그, 최신 메타데이터, 최신 references까지 반영하려면 `migrate --all`을 사용합니다.
+템플릿이나 `Papers.md`의 사용자 태그만 반영하려면 `render --all`을 사용합니다. 최신 metadata와 references까지 다시 수집하려면 `migrate --all`을 사용합니다.
 
 마이그레이션 전에 생성 상태는 `.papergraph/migrations/`에 백업됩니다. 논문 수에 따라 API 요청과 생성 노드가 많아질 수 있습니다.
 

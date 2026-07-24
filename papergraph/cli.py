@@ -122,14 +122,12 @@ def build_parser() -> argparse.ArgumentParser:
     fetch = commands.add_parser("fetch", help="논문과 1단계 references JSON 수집")
     fetch.add_argument("identifier", help="DOI 또는 arXiv ID")
     fetch.add_argument("--name", help="사용자 별칭")
-    fetch.add_argument("--refresh", action="store_true", help="호환용 옵션")
     _status_argument(fetch)
     _network_arguments(fetch)
 
     add = commands.add_parser("add", help="JSON 수집 후 Markdown 전체 렌더링")
     add.add_argument("identifier", help="DOI 또는 arXiv ID")
     add.add_argument("--name", help="사용자 별칭")
-    add.add_argument("--refresh", action="store_true", help="호환용 옵션")
     _status_argument(add)
     add.add_argument(
         "--yes-paper",
@@ -138,10 +136,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _network_arguments(add)
 
-    render = commands.add_parser("render", help="저장된 JSON으로 Markdown 생성")
-    target = render.add_mutually_exclusive_group(required=True)
-    target.add_argument("identifier", nargs="?", help="호환용 ID; 영향 노드를 재렌더링")
-    target.add_argument("--all", action="store_true", help="모든 JSON 렌더링")
+    render = commands.add_parser(
+        "render",
+        help="Papers.md 태그를 반영해 저장된 JSON과 Markdown 동기화",
+    )
+    render.add_argument("--all", action="store_true", required=True)
 
     migrate = commands.add_parser(
         "migrate", help="Papers.md를 기준으로 전체 환경 재구축"
@@ -156,14 +155,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--dry-run", action="store_true", help="변경 없이 제거 계획만 출력"
     )
     remove.add_argument("--yes", action="store_true", help="제거 확인 생략")
-
-    sync = commands.add_parser(
-        "sync", help="deprecated: add --refresh와 동일하게 동작"
-    )
-    sync.add_argument("identifier")
-    sync.add_argument("--name")
-    _status_argument(sync)
-    _network_arguments(sync)
 
     keys = commands.add_parser("keys", help="Conda 환경의 API 키 프로필 관리")
     key_commands = keys.add_subparsers(dest="keys_command", required=True)
@@ -296,8 +287,6 @@ def run(args: argparse.Namespace) -> int:
 
     if args.command == "render":
         graph = PaperGraph(args.vault, with_providers=False)
-        if args.identifier and not graph.repository.get(args.identifier):
-            raise ValueError(f"저장된 JSON을 찾을 수 없습니다: {args.identifier}")
         paths = graph.render_all()
         print(f"렌더링 완료: {len(paths)}개")
         return 0
@@ -305,7 +294,6 @@ def run(args: argparse.Namespace) -> int:
     operation = {
         "fetch": "정규화 JSON 및 모든 1단계 reference 수집",
         "add": "JSON 수집과 Obsidian Markdown 생성",
-        "sync": "기존 논문의 reference 새로 수집",
         "migrate": "기존 전체 논문의 metadata/reference 재수집",
     }[args.command]
     confirm_network(args.yes_network, args.offline, operation)
@@ -343,20 +331,6 @@ def run(args: argparse.Namespace) -> int:
             f"({root['reference_collection']['status']})"
         )
         print("Papers.md 기준 목록 반영 완료")
-        return 0
-
-    if args.command == "sync":
-        print("경고: sync는 deprecated입니다. add --refresh를 사용하세요.")
-        root, references, _ = graph.add(
-            args.identifier,
-            name=args.name,
-            status=args.status,
-        )
-        print(
-            f"생성 완료: {root['display_name']}, "
-            f"references {len(references)}개 "
-            f"({root['reference_collection']['status']})"
-        )
         return 0
 
     if args.command == "migrate":

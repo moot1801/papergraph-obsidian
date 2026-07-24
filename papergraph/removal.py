@@ -6,7 +6,7 @@ import hashlib
 import json
 from typing import Any
 
-from .pipeline import PaperEntry
+from .papers_source import PaperEntry
 from .schema import (
     ROOT_STATUSES,
     identity_keys,

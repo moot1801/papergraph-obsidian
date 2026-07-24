@@ -7,7 +7,6 @@ from urllib.error import HTTPError
 from papergraph.providers import (
     JsonClient,
     ProviderError,
-    Providers,
     RateLimitError,
     SemanticScholar,
     _clean_text,
@@ -95,27 +94,17 @@ class ProviderTests(unittest.TestCase):
         scholar = SemanticScholar(object())
         self.assertEqual(scholar._references_from_payload({"data": []}), [])
 
-    def test_rate_limited_provider_still_uses_s2_cache(self):
+    def test_offline_client_uses_cached_payload(self):
         with tempfile.TemporaryDirectory() as temporary:
-            providers = Providers(Path(temporary))
-            url = providers.s2._lookup_url("arxiv", "2411.00771")
-            cache_path = providers.s2.client._cache_path(url)
+            client = JsonClient(Path(temporary), offline=True)
+            url = "https://example.test/cached"
+            cache_path = client._cache_path(url)
             cache_path.parent.mkdir(parents=True, exist_ok=True)
             cache_path.write_text(
-                """
-                {
-                  "paperId": "abc",
-                  "title": "Cached Paper",
-                  "year": 2024,
-                  "authors": [{"name": "Example Author"}],
-                  "externalIds": {"ArXiv": "2411.00771"}
-                }
-                """,
+                '{"title": "Cached Paper"}',
                 encoding="utf-8",
             )
-            providers.s2_rate_limited = True
-            paper = providers.lookup("arxiv", "2411.00771", "read")
-            self.assertEqual(paper.title, "Cached Paper")
+            self.assertEqual(client.get(url), {"title": "Cached Paper"})
 
     def test_openalex_graph_metadata_is_extracted(self):
         document = _openalex_document(

@@ -149,13 +149,6 @@ class JsonClient:
                 time.sleep(2**attempt)
         raise ProviderError(f"API 요청 실패: {safe_url}: {last_error}")
 
-    def get_cached(self, url: str) -> Any | None:
-        cache_path = self._cache_path(url)
-        if not cache_path.exists():
-            return None
-        return json.loads(cache_path.read_text(encoding="utf-8"))
-
-
 def _author_names(values: list[dict[str, Any]] | None) -> list[str]:
     result: list[str] = []
     for value in values or []:
@@ -243,12 +236,6 @@ class SemanticScholar:
         url = self._lookup_url(kind, value)
         return _paper_from_s2(self._get(url), status=status)
 
-    def lookup_cached(
-        self, kind: str, value: str, status: str = "reference"
-    ) -> Paper | None:
-        payload = self.client.get_cached(self._lookup_url(kind, value))
-        return _paper_from_s2(payload, status=status) if payload else None
-
     def _lookup_url(self, kind: str, value: str) -> str:
         prefix = {"doi": "DOI", "arxiv": "ARXIV", "s2": ""}[kind]
         paper_id = f"{prefix}:{value}" if prefix else value
@@ -257,40 +244,11 @@ class SemanticScholar:
             f"{urlencode({'fields': self.fields})}"
         )
 
-    def search(self, title: str, limit: int = 10) -> list[Paper]:
-        query = urlencode(
-            {"query": title, "limit": limit, "fields": self.fields}
-        )
-        payload = self._get(f"{S2_BASE}/paper/search?{query}")
-        if not isinstance(payload, dict) or payload.get("data") is None:
-            raise ProviderError(
-                "Semantic Scholar 검색 결과를 제공받지 못했습니다."
-            )
-        data = payload["data"]
-        if not isinstance(data, list):
-            raise ProviderError(
-                "Semantic Scholar 검색 응답의 data가 배열이 아닙니다."
-            )
-        papers: list[Paper] = []
-        for value in data:
-            try:
-                papers.append(_paper_from_s2(value))
-            except ValueError:
-                continue
-        return papers
-
     def references(self, paper: Paper) -> list[Paper]:
         url = self._references_url(paper)
         if not url:
             return []
         return self._references_from_payload(self._get(url))
-
-    def references_cached(self, paper: Paper) -> list[Paper] | None:
-        url = self._references_url(paper)
-        if not url:
-            return []
-        payload = self.client.get_cached(url)
-        return self._references_from_payload(payload) if payload else None
 
     def _references_url(self, paper: Paper) -> str | None:
         if paper.semantic_scholar_id:
@@ -372,89 +330,6 @@ class Crossref:
             metadata_sources=["crossref"],
         )
         return paper, value.get("reference") or []
-
-
-class Providers:
-    def __init__(self, cache_dir: Path, offline: bool = False):
-        client = JsonClient(cache_dir, offline=offline)
-        self.s2 = SemanticScholar(client)
-        self.crossref = Crossref(client)
-        self.s2_rate_limited = False
-
-    def lookup(self, kind: str, value: str, status: str) -> Paper:
-        if self.s2_rate_limited:
-            paper = self.s2.lookup_cached(kind, value, status=status)
-            if paper is None:
-                if kind != "doi":
-                    raise ProviderError(
-                        "이 실행에서 Semantic Scholar 호출 제한이 확인되었고 "
-                        "로컬 캐시가 없습니다."
-                    )
-                paper, _ = self.crossref.lookup(value)
-                paper.status = status
-                return paper
-            if not paper.doi:
-                return paper
-            try:
-                crossref, _ = self.crossref.lookup(paper.doi)
-            except ProviderError:
-                return paper
-            paper.title = crossref.title or paper.title
-            paper.authors = crossref.authors or paper.authors
-            paper.year = crossref.year or paper.year
-            paper.metadata_sources = sorted(
-                set(paper.metadata_sources + crossref.metadata_sources)
-            )
-            return paper
-        try:
-            paper = self.s2.lookup(kind, value, status=status)
-        except ProviderError as error:
-            if isinstance(error, RateLimitError):
-                self.s2_rate_limited = True
-            if kind != "doi":
-                raise
-            paper, _ = self.crossref.lookup(value)
-            paper.status = status
-            return paper
-        if paper.doi:
-            try:
-                crossref, _ = self.crossref.lookup(paper.doi)
-            except ProviderError:
-                return paper
-            paper.title = crossref.title or paper.title
-            paper.authors = crossref.authors or paper.authors
-            paper.year = crossref.year or paper.year
-            paper.metadata_sources = sorted(
-                set(paper.metadata_sources + crossref.metadata_sources)
-            )
-        return paper
-
-    def references(self, paper: Paper) -> list[Paper]:
-        references: list[Paper] = []
-        if self.s2_rate_limited:
-            references = self.s2.references_cached(paper) or []
-        else:
-            try:
-                references = self.s2.references(paper)
-            except ProviderError as error:
-                if isinstance(error, RateLimitError):
-                    self.s2_rate_limited = True
-        if references or not paper.doi:
-            return references
-        try:
-            _, raw_references = self.crossref.lookup(paper.doi)
-        except ProviderError:
-            return []
-        result: list[Paper] = []
-        for raw in raw_references:
-            doi = raw.get("DOI") or raw.get("doi")
-            if not doi:
-                continue
-            try:
-                result.append(self.lookup("doi", normalize_doi(str(doi)), "reference"))
-            except (ProviderError, ValueError):
-                continue
-        return result
 
 
 def _s2_document(paper: Paper, status: str = "reference") -> dict[str, Any]:
@@ -692,7 +567,7 @@ def merge_document_list(values: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 class CitationProviders:
-    """OpenAlex-first provider union used by the JSON/template pipeline."""
+    """OpenAlex-first provider union used by the PaperGraph workflow."""
 
     def __init__(self, cache_dir: Path, offline: bool = False):
         client = JsonClient(cache_dir, offline=offline)

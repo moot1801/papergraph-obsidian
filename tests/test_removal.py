@@ -6,7 +6,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from papergraph.cli import main
-from papergraph.pipeline import PaperEntry, format_papers_list, parse_papers_list
+from papergraph.papers_source import (
+    PaperEntry,
+    format_papers_list,
+    parse_papers_list,
+)
 from papergraph.repository import atomic_text
 from papergraph.schema import make_document, reference_entry
 from papergraph.workflow import PaperGraph
