@@ -93,7 +93,6 @@ Obsidian에서 **PaperGraph Dynamic Graph**를 활성화하세요. 이 자체 �
 | [사용 가이드](docs/usage.md) | 추가, 상태·태그, 렌더링, 마이그레이션, 제거 |
 | [Graph View 가이드](docs/graph-view.md) | 크기·색상 계산, 필터, Obsidian 설정 |
 | [데이터 및 문제 해결](docs/data-and-troubleshooting.md) | 파일 구조, 수정 정책, 오류, 백업·복구 |
-| [유지보수 현황](docs/maintenance.md) | 데이터 흐름, 규모별 벤치마크, 위험 및 개선 우선순위 |
 
 ## 안전 원칙
 
