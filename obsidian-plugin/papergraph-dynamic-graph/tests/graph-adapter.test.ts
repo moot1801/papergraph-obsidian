@@ -63,3 +63,22 @@ test("setData 재구성 세대를 기록하고 제거된 노드 캐시를 정리
   assert.equal(rebuilt, 1);
   assert.equal(adapter.restoreNode(oldNode), false);
 });
+
+test("setData 변환을 native renderer 호출 전에 적용한다", () => {
+  let received: unknown[] = [];
+  const renderer: PrivateGraphRenderer = {
+    setData: (...args) => {
+      received = args;
+    },
+  };
+  const adapter = new GraphRendererAdapter(
+    renderer,
+    () => undefined,
+    (args) => [{ transformed: true }, ...args.slice(1)],
+  );
+  adapter.hook();
+
+  renderer.setData?.({ original: true }, "tail");
+
+  assert.deepEqual(received, [{ transformed: true }, "tail"]);
+});

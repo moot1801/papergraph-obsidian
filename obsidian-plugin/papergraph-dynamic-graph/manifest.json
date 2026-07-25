@@ -1,9 +1,9 @@
 {
   "id": "papergraph-dynamic-graph",
   "name": "PaperGraph Dynamic Graph",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "minAppVersion": "1.4.0",
-  "description": "Manage cached native Graph presets and recompute PaperGraph styles from the visible citation subgraph.",
+  "description": "Manage native Graph presets, reduce reference nodes, and style the visible PaperGraph citation subgraph.",
   "author": "PaperGraph",
   "isDesktopOnly": true
 }

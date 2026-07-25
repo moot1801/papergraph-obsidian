@@ -6,11 +6,11 @@ import { VISIBLE_BACKLINK_PROFILE } from "../src/profiles";
 import type { ResolvedLinks, VisiblePaper } from "../src/types";
 
 const papers: VisiblePaper[] = [
-  { path: "read.md", status: "read" },
-  { path: "interest.md", status: "interest" },
-  { path: "ref-a.md", status: "reference" },
-  { path: "ref-b.md", status: "reference" },
-  { path: "ref-c.md", status: "reference" },
+  { path: "read.md", status: "read", citationCount: 10 },
+  { path: "interest.md", status: "interest", citationCount: 20 },
+  { path: "ref-a.md", status: "reference", citationCount: 30 },
+  { path: "ref-b.md", status: "reference", citationCount: 40 },
+  { path: "ref-c.md", status: "reference", citationCount: null },
 ];
 
 test("현재 보이는 논문의 유도 부분 그래프만 계산한다", () => {
@@ -27,13 +27,13 @@ test("현재 보이는 논문의 유도 부분 그래프만 계산한다", () =>
     VISIBLE_BACKLINK_PROFILE,
   );
 
-  assert.equal(result.edgeCount, 4);
+  assert.equal(result.edgeCount, 3);
   assert.equal(result.styles.get("ref-a.md")?.backlinkCount, 2);
   assert.equal(result.styles.get("ref-b.md")?.backlinkCount, 1);
-  assert.equal(result.styles.get("ref-c.md")?.backlinkCount, 1);
+  assert.equal(result.styles.get("ref-c.md")?.backlinkCount, 0);
 });
 
-test("reference의 양수 고유 백링크 값을 dense-rank 비율로 펼친다", () => {
+test("read와 interest가 만든 양수 고유 백링크 값을 dense-rank 비율로 펼친다", () => {
   const links: ResolvedLinks = {
     "read.md": { "ref-a.md": 1, "ref-b.md": 1, "ref-c.md": 1 },
     "interest.md": { "ref-a.md": 1, "ref-c.md": 1 },
@@ -47,10 +47,10 @@ test("reference의 양수 고유 백링크 값을 dense-rank 비율로 펼친다
   );
 
   assert.equal(result.styles.get("ref-b.md")?.rankRatio, 0);
-  assert.equal(result.styles.get("ref-c.md")?.rankRatio, 0.5);
+  assert.equal(result.styles.get("ref-c.md")?.rankRatio, 1);
   assert.equal(result.styles.get("ref-a.md")?.rankRatio, 1);
   assert.equal(result.styles.get("ref-b.md")?.size, 12);
-  assert.equal(result.styles.get("ref-c.md")?.size, 42);
+  assert.equal(result.styles.get("ref-c.md")?.size, 72);
   assert.equal(result.styles.get("ref-a.md")?.size, 72);
   assert.equal(result.styles.get("ref-a.md")?.tier, "hub");
 });
@@ -82,7 +82,8 @@ test("5천 노드와 10만 edge의 표시 그래프를 계산한다", () => {
     { length: nodeCount },
     (_, index) => ({
       path: `paper-${index}.md`,
-      status: "reference",
+      status: index < 1000 ? "read" : "reference",
+      citationCount: null,
     }),
   );
   const links: ResolvedLinks = {};
@@ -101,6 +102,6 @@ test("5천 노드와 10만 edge의 표시 그래프를 계산한다", () => {
   );
 
   assert.equal(result.styles.size, nodeCount);
-  assert.equal(result.edgeCount, nodeCount * edgesPerNode);
-  assert.equal(result.styles.get("paper-0.md")?.backlinkCount, edgesPerNode);
+  assert.equal(result.edgeCount, 1000 * edgesPerNode);
+  assert.equal(result.styles.get("paper-1000.md")?.backlinkCount, 20);
 });

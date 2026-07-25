@@ -1,0 +1,67 @@
+.papergraph-toolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.papergraph-toolbar-button {
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  line-height: inherit;
+  padding: 1px 5px;
+}
+
+.papergraph-toolbar-button:hover,
+.papergraph-toolbar-button:focus-visible {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.papergraph-radio-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  margin: var(--size-4-3) 0;
+}
+
+.papergraph-radio-group label {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: var(--size-4-2);
+  align-items: start;
+}
+
+.papergraph-radio-group input {
+  grid-row: 1 / span 2;
+  margin-top: 3px;
+}
+
+.papergraph-radio-group small {
+  display: block;
+  color: var(--text-muted);
+}
+
+.papergraph-stats-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.papergraph-stats-table th,
+.papergraph-stats-table td {
+  border-bottom: 1px solid var(--background-modifier-border);
+  padding: var(--size-4-2);
+}
+
+.papergraph-stats-table th {
+  color: var(--text-muted);
+  font-weight: var(--font-normal);
+  text-align: left;
+}
+
+.papergraph-stats-table td {
+  text-align: right;
+}

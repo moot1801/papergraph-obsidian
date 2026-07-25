@@ -3,6 +3,7 @@ export type PaperStatus = "read" | "interest" | "reference";
 export interface VisiblePaper {
   path: string;
   status: PaperStatus;
+  citationCount: number | null;
 }
 
 export interface NodeStyle {
@@ -30,10 +31,20 @@ export type ResolvedLinks = Record<string, Record<string, number>>;
 
 export type NativeGraphOptions = Record<string, unknown>;
 
+export type ReferenceFilterMode = "all" | "library" | "global";
+
+export interface ReferenceFilter {
+  mode: ReferenceFilterMode;
+  libraryMinimum: number;
+  globalMinimum: number;
+  keepUnknownGlobalCitations: boolean;
+}
+
 export interface PresetVisualization {
   profileId: string;
   applySize: boolean;
   applyColor: boolean;
+  referenceFilter: ReferenceFilter;
 }
 
 export interface GraphPreset {
@@ -46,11 +57,12 @@ export interface GraphPreset {
 }
 
 export interface DynamicGraphSettings {
-  schemaVersion: 2;
+  schemaVersion: 3;
   enabled: boolean;
   applySize: boolean;
   applyColor: boolean;
   profileId: string;
+  referenceFilter: ReferenceFilter;
   presets: GraphPreset[];
   activePresetId: string | null;
   restorePresetOnStartup: boolean;

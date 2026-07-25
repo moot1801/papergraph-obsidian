@@ -15,6 +15,8 @@ export interface PrivateGraphRenderer {
   changed?: () => void;
 }
 
+export type SetDataTransform = (args: unknown[]) => unknown[];
+
 interface OriginalStyle {
   hadWeight: boolean;
   weight: number | undefined;
@@ -36,6 +38,7 @@ export class GraphRendererAdapter {
   constructor(
     readonly renderer: PrivateGraphRenderer,
     private readonly onRebuild: () => void,
+    private readonly transformSetData?: SetDataTransform,
   ) {
     this.originalSetData = renderer.setData;
   }
@@ -47,7 +50,15 @@ export class GraphRendererAdapter {
 
     const original = this.originalSetData;
     this.renderer.setData = (...args: unknown[]) => {
-      const result = original.apply(this.renderer, args);
+      let nextArgs = args;
+      if (this.transformSetData) {
+        try {
+          nextArgs = this.transformSetData(args);
+        } catch (error) {
+          console.warn("PaperGraph: graph reduction failed; using native data", error);
+        }
+      }
+      const result = original.apply(this.renderer, nextArgs);
       this.rebuildGeneration += 1;
       queueMicrotask(this.onRebuild);
       return result;

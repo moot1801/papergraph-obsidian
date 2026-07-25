@@ -1,20 +1,8 @@
 # PaperGraph Dynamic Graph
 
-Obsidian 기본 Graph View의 필터 프리셋과 PaperGraph 시각화 설정을 함께 관리하고, 현재 표시된 논문만으로 백링크 기반 크기와 색상을 계산하는 로컬 플러그인입니다.
+Obsidian Global Graph의 기본 설정과 PaperGraph 시각화 설정을 하나의 프리셋으로 저장하고, 중요도가 낮은 reference 노드를 렌더링 전에 줄이는 로컬 플러그인입니다. 별도의 Graph Presets 또는 Custom Node Size 플러그인이 필요하지 않습니다.
 
-## 주요 기능
-
-- native Global Graph 필터·표시·force 옵션 프리셋 저장 및 전환
-- 프리셋별 PaperGraph 크기·색상 설정 저장
-- 현재 표시된 논문만 이용한 백링크 티어 계산
-- 최근 프리셋 결과의 메모리 LRU 캐시
-- renderer별 animation-frame 갱신 병합
-- 동일 스타일 재적용 및 불필요한 redraw 방지
-- Graph Presets 0.7 형식의 기존 프리셋 자동 가져오기
-
-Graph Presets의 `nodePositions`는 가져오지 않습니다. 노드 위치 데이터는 프리셋마다 크기가 크게 증가하고, 필터 결과가 바뀌면 쉽게 오래된 상태가 되기 때문입니다. 기존 Graph Presets의 `data.json`은 변경하거나 삭제하지 않습니다.
-
-## 개발 및 설치
+## 설치
 
 ```bash
 conda env update -n papergraph -f environment.yml
@@ -22,24 +10,68 @@ conda run -n papergraph npm ci --prefix obsidian-plugin/papergraph-dynamic-graph
 bash scripts/install-obsidian-plugin.sh
 ```
 
-설치 후 Obsidian에서 다음과 같이 설정합니다.
+설치 후 Obsidian의 `Settings → Community plugins`에서 `PaperGraph Dynamic Graph`를 활성화하고 Obsidian을 다시 로드합니다.
 
-1. `Custom Node Size`를 비활성화합니다.
-2. `PaperGraph Dynamic Graph`를 활성화합니다.
-3. 기존 Graph Presets를 사용했다면 최초 가져오기 완료 알림을 확인합니다.
-4. 가져온 프리셋을 확인한 뒤 `Graph Presets`를 비활성화합니다.
-5. Obsidian을 다시 로드합니다.
+## 한 줄 제어 막대
 
-## 사용
+Global Graph를 열면 상태바에 다음 형식의 제어 막대가 표시됩니다.
 
-- 왼쪽 리본의 네트워크 아이콘 또는 명령 팔레트의 `그래프 프리셋 적용`으로 프리셋을 전환합니다.
-- Global Graph의 필터와 force 설정을 조정한 뒤 `현재 Graph View를 새 프리셋으로 저장`을 실행합니다.
-- 기존 프리셋을 수정할 때는 설정 변경 후 `활성 그래프 프리셋 업데이트`를 실행합니다.
-- 프리셋에는 노드 위치를 제외한 native Graph 옵션과 PaperGraph 시각화 설정이 저장됩니다.
+```text
+📚 GS ▾ │ 🔎 Shared · 2+ ▾ │ 📊 212 / 1,003 · 791 hidden
+```
 
-## 성능 동작
+| 영역 | 기능 |
+|---|---|
+| `📚 Preset ▾` | 프리셋 즉시 전환, 저장, 업데이트, 복원, 이름 변경, 복제, 삭제 |
+| `🔎 Reference ▾` | reference 포함 기준 전환 및 상세 임계값 설정 |
+| `📊 Statistics` | 표시/전체 노드, 숨긴 reference, edge, 상태별 논문 수와 분포 확인 |
 
-- 필터가 바뀌지 않았을 때 전체 노드와 frontmatter를 반복해서 검사하지 않습니다.
-- `setData()`가 여러 번 호출되면 renderer별 한 animation frame으로 병합합니다.
-- 필터 결과와 metadata revision이 같으면 이전 계산 결과를 재사용합니다.
-- 문서 변경 시 모든 프리셋을 즉시 재계산하지 않고 캐시만 만료한 뒤, 현재 보이는 그래프만 갱신합니다.
+프리셋 이름 뒤의 `*`는 reference 조건처럼 현재 변경한 PaperGraph 설정이 아직 활성 프리셋에 저장되지 않았다는 뜻입니다. `Update active preset`으로 저장하거나 `Restore active preset`으로 되돌릴 수 있습니다.
+
+## 프리셋 사용
+
+1. Global Graph의 기본 검색 필터, 표시 옵션, force 옵션을 조정합니다.
+2. `📚 → Save current as new…`를 선택합니다.
+3. 저장된 프리셋은 `📚` 목록에서 선택하는 즉시 적용됩니다.
+4. 설정을 바꾼 뒤 기존 프리셋에 반영하려면 `Update active preset`을 선택합니다.
+
+프리셋에는 다음 정보가 함께 저장됩니다.
+
+- Obsidian Global Graph의 검색·표시·force 옵션
+- PaperGraph 노드 크기·색상 적용 여부
+- reference 필터 방식과 임계값
+
+노드 위치는 저장하지 않습니다.
+
+## Reference 조건
+
+`read`와 `interest` 논문은 항상 표시하며, 아래 조건은 `status: reference`에만 적용합니다.
+
+| 모드 | 기준 |
+|---|---|
+| `All references` | 현재 Obsidian 기본 필터에 포함된 모든 reference 표시 |
+| `Shared in library` | 현재 기본 필터에 포함된 `read`·`interest` 논문 중 지정한 수 이상이 인용한 reference만 표시 |
+| `Global citations` | 페이지의 `citation_count`가 지정한 값 이상인 reference만 표시 |
+
+`Details…`에서 임계값을 변경할 수 있습니다. `Global citations`에서 `citation_count`가 `null`이거나 없을 때는 `Keep unknown citation counts`가 기본적으로 활성화되어 해당 노드를 유지합니다.
+
+기존 v2 프리셋은 결과가 갑자기 사라지지 않도록 최초 업그레이드 시 `All references`로 변환됩니다. 새 설치의 기본값은 `Shared in library · 2+`입니다.
+
+## 동작 범위와 주의사항
+
+- reference 축소는 **Global Graph에만** 적용합니다. Local Graph는 노드를 제거하지 않습니다.
+- Obsidian 기본 검색 필터가 먼저 적용되고, 그 결과 안에서 reference 조건과 통계를 계산합니다.
+- reference 노드와 해당 노드로 향하는 edge를 네이티브 레이아웃 계산 전에 제거합니다.
+- 노드 크기와 색상 계산에서 사용자 문헌 수는 `read`와 `interest`만 source로 사용합니다.
+- `Global citations`는 각 페이지의 YAML `citation_count` 속성을 사용합니다. API 데이터가 갱신되지 않았다면 값이 오래되었을 수 있습니다.
+- 필터·frontmatter·링크가 바뀌면 현재 Global Graph를 자동으로 다시 계산합니다.
+
+## 문제 확인
+
+| 증상 | 확인할 항목 |
+|---|---|
+| 제어 막대에 `Open Global Graph` 표시 | Global Graph View가 열려 있는지 확인 |
+| `Shared in library`에서 노드가 너무 적음 | `Details…`의 minimum 값을 낮추거나 기본 Graph 검색 필터 확인 |
+| `Global citations`에서 예상 노드가 없음 | 해당 페이지의 `citation_count`와 unknown 유지 옵션 확인 |
+| 크기·색상이 겹쳐 보임 | `Custom Node Size` 등 같은 속성을 수정하는 외부 플러그인이 비활성화되어 있는지 확인 |
+| 기존 프리셋을 찾을 수 없음 | 설정 탭의 active preset과 상태바 `📚` 목록 확인 |

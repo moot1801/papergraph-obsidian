@@ -29,9 +29,12 @@ export function computeVisibleGraph(
   );
   let edgeCount = 0;
 
-  for (const source of visiblePaths) {
-    for (const target of Object.keys(resolvedLinks[source] ?? {})) {
-      if (source === target || !visiblePaths.has(target)) {
+  for (const paper of papers) {
+    if (paper.status !== "read" && paper.status !== "interest") {
+      continue;
+    }
+    for (const target of Object.keys(resolvedLinks[paper.path] ?? {})) {
+      if (paper.path === target || !visiblePaths.has(target)) {
         continue;
       }
       backlinkCounts.set(target, (backlinkCounts.get(target) ?? 0) + 1);

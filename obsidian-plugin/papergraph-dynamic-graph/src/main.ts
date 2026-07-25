@@ -1,5 +1,6 @@
 import {
   App,
+  Menu,
   Modal,
   Notice,
   Plugin,
@@ -21,16 +22,24 @@ import {
   cloneGraphOptions,
   DEFAULT_SETTINGS,
   importLegacyGraphPresets,
+  normalizeReferenceFilter,
   normalizeSettings,
   visualizationFromSettings,
 } from "./presets";
 import { GRAPH_PROFILES, VISIBLE_BACKLINK_PROFILE } from "./profiles";
+import {
+  reduceGraphData,
+  type GraphReductionStats,
+  type NativeGraphData,
+} from "./reference-filter";
 import type {
   DynamicGraphSettings,
   GraphPreset,
   NativeGraphOptions,
   NodeStyle,
   PaperStatus,
+  ReferenceFilter,
+  ReferenceFilterMode,
   ResolvedLinks,
   VisiblePaper,
 } from "./types";
@@ -42,6 +51,7 @@ const METADATA_DEBOUNCE_MS = 150;
 interface PrivateGraphDataEngine {
   getOptions?: () => NativeGraphOptions;
   setOptions?: (options: NativeGraphOptions) => void;
+  render?: () => number;
 }
 
 interface PrivateGraphView {
@@ -61,60 +71,73 @@ interface GraphContext {
 
 interface RendererState {
   adapter: GraphRendererAdapter;
+  view: PrivateGraphView;
+  viewType: string;
   animationFrame: number | null;
   forceRefresh: boolean;
   computationKey: string | null;
   styles: Map<string, NodeStyle> | null;
   appliedKey: string | null;
   appliedGeneration: number;
+  reductionStats: GraphReductionStats | null;
 }
 
 export default class PaperGraphDynamicGraphPlugin extends Plugin {
   settings: DynamicGraphSettings = DEFAULT_SETTINGS;
 
   private readonly renderers = new Map<PrivateGraphRenderer, RendererState>();
-  private readonly paperStatuses = new Map<string, PaperStatus | null>();
+  private readonly paperMetadata = new Map<string, VisiblePaper | null>();
   private styleCache = new LruCache<string, Map<string, NodeStyle>>(
     DEFAULT_SETTINGS.cacheLimit,
   );
   private metadataRevision = 0;
   private metadataTimer: number | null = null;
   private pendingPaperResolution = false;
-  private statusBarButton: HTMLElement | null = null;
+  private presetDirty = false;
+  private statusBarContainer: HTMLElement | null = null;
+  private presetButton: HTMLButtonElement | null = null;
+  private filterButton: HTMLButtonElement | null = null;
+  private statsButton: HTMLButtonElement | null = null;
 
   async onload(): Promise<void> {
-    this.settings = normalizeSettings(await this.loadData());
+    const storedSettings = (await this.loadData()) as
+      | { schemaVersion?: unknown }
+      | null;
+    this.settings = normalizeSettings(storedSettings);
+    if (storedSettings?.schemaVersion !== 3) {
+      await this.saveData(this.settings);
+    }
     this.styleCache.resize(this.settings.cacheLimit);
     await this.importLegacyPresetsOnce();
 
     this.addSettingTab(new DynamicGraphSettingTab(this.app, this));
     this.addCommand({
       id: "apply-graph-preset",
-      name: "그래프 프리셋 적용",
+      name: "Switch graph preset",
       callback: () => this.openPresetPicker(),
     });
     this.addCommand({
       id: "save-current-graph-preset",
-      name: "현재 Graph View를 새 프리셋으로 저장",
+      name: "Save current Graph View as preset",
       callback: () => new PresetNameModal(this.app, this).open(),
     });
     this.addCommand({
       id: "update-active-graph-preset",
-      name: "활성 그래프 프리셋 업데이트",
+      name: "Update active graph preset",
       callback: () => void this.updateActivePreset(),
     });
     this.addCommand({
       id: "delete-active-graph-preset",
-      name: "활성 그래프 프리셋 삭제",
+      name: "Delete active graph preset",
       callback: () => this.confirmDeleteActivePreset(),
     });
     this.addCommand({
       id: "refresh-visible-papergraph",
-      name: "현재 Graph View 지표 다시 계산",
+      name: "Refresh current graph metrics",
       callback: () => this.refreshAll(true),
     });
 
-    this.addRibbonIcon("network", "PaperGraph 프리셋", () =>
+    this.addRibbonIcon("network", "PaperGraph presets", () =>
       this.openPresetPicker(),
     );
     this.createStatusBarButton();
@@ -180,7 +203,7 @@ export default class PaperGraphDynamicGraphPlugin extends Plugin {
       this.settings.applyColor !== settings.applyColor;
     this.settings = normalizeSettings(settings);
     if (visualizationChanged) {
-      this.updateActivePresetVisualization();
+      this.presetDirty = this.settings.activePresetId !== null;
     }
     this.styleCache.resize(this.settings.cacheLimit);
     if (visualizationChanged) {
@@ -190,15 +213,18 @@ export default class PaperGraphDynamicGraphPlugin extends Plugin {
     this.updateStatusBar();
 
     if (this.settings.enabled) {
+      this.rebuildGlobalGraphs();
       this.refreshAll(true);
     } else if (previousEnabled) {
       this.restoreStyles();
+      this.rebuildGlobalGraphs();
     }
+    this.updateStatusBar();
   }
 
   openPresetPicker(): void {
     if (this.settings.presets.length === 0) {
-      new Notice("저장된 PaperGraph 프리셋이 없습니다.");
+      new Notice("No saved PaperGraph presets.");
       return;
     }
     new PresetPickerModal(this.app, this).open();
@@ -220,15 +246,16 @@ export default class PaperGraphDynamicGraphPlugin extends Plugin {
     };
     this.settings.presets.push(preset);
     this.settings.activePresetId = preset.id;
+    this.presetDirty = false;
     await this.saveData(this.settings);
     this.updateStatusBar();
-    new Notice(`그래프 프리셋 저장: ${preset.name}`);
+    new Notice(`Graph preset saved: ${preset.name}`);
   }
 
   async updateActivePreset(): Promise<void> {
     const preset = this.activePreset();
     if (!preset) {
-      new Notice("업데이트할 활성 PaperGraph 프리셋이 없습니다.");
+      new Notice("No active PaperGraph preset to update.");
       return;
     }
     const options = this.captureCurrentGraphOptions();
@@ -238,15 +265,17 @@ export default class PaperGraphDynamicGraphPlugin extends Plugin {
     preset.options = options;
     preset.visualization = visualizationFromSettings(this.settings);
     preset.updatedAt = new Date().toISOString();
+    this.presetDirty = false;
     this.invalidatePresetCache(preset.id);
     await this.saveData(this.settings);
-    new Notice(`그래프 프리셋 업데이트: ${preset.name}`);
+    this.updateStatusBar();
+    new Notice(`Graph preset updated: ${preset.name}`);
   }
 
   confirmDeleteActivePreset(): void {
     const preset = this.activePreset();
     if (!preset) {
-      new Notice("삭제할 활성 PaperGraph 프리셋이 없습니다.");
+      new Notice("No active PaperGraph preset to delete.");
       return;
     }
     new DeletePresetModal(this.app, preset.name, () => {
@@ -257,12 +286,12 @@ export default class PaperGraphDynamicGraphPlugin extends Plugin {
   async applyPreset(id: string, notify = true): Promise<void> {
     const preset = this.settings.presets.find((candidate) => candidate.id === id);
     if (!preset) {
-      new Notice("PaperGraph 프리셋을 찾을 수 없습니다.");
+      new Notice("PaperGraph preset not found.");
       return;
     }
     const context = this.findGraphContext();
     if (!context?.view.dataEngine?.setOptions) {
-      new Notice("Global Graph View를 먼저 열어주세요.");
+      new Notice("Open Global Graph View first.");
       return;
     }
 
@@ -270,6 +299,10 @@ export default class PaperGraphDynamicGraphPlugin extends Plugin {
     this.settings.profileId = preset.visualization.profileId;
     this.settings.applySize = preset.visualization.applySize;
     this.settings.applyColor = preset.visualization.applyColor;
+    this.settings.referenceFilter = {
+      ...preset.visualization.referenceFilter,
+    };
+    this.presetDirty = false;
     this.updateStatusBar();
 
     context.view.dataEngine.setOptions(cloneGraphOptions(preset.options));
@@ -281,7 +314,7 @@ export default class PaperGraphDynamicGraphPlugin extends Plugin {
       }
     }
     if (notify) {
-      new Notice(`그래프 프리셋 적용: ${preset.name}`);
+      new Notice(`Graph preset applied: ${preset.name}`);
     }
     await this.saveData(this.settings);
   }
@@ -323,12 +356,12 @@ export default class PaperGraphDynamicGraphPlugin extends Plugin {
       await this.saveData(this.settings);
       if (imported.presets.length > 0) {
         new Notice(
-          `Graph Presets에서 프리셋 ${imported.presets.length}개를 가져왔습니다. 노드 위치는 가져오지 않았습니다.`,
+          `Imported ${imported.presets.length} Graph Presets preset(s). Node positions were excluded.`,
           10000,
         );
       }
     } catch (error) {
-      console.warn("PaperGraph: Graph Presets 가져오기 실패", error);
+      console.warn("PaperGraph: failed to import Graph Presets", error);
       await this.saveData(this.settings);
     }
   }
@@ -338,8 +371,8 @@ export default class PaperGraphDynamicGraphPlugin extends Plugin {
 
     for (const type of GRAPH_VIEW_TYPES) {
       for (const leaf of this.app.workspace.getLeavesOfType(type)) {
-        const renderer = (leaf as WorkspaceLeaf & { view: PrivateGraphView })
-          .view.renderer;
+        const view = (leaf as WorkspaceLeaf & { view: PrivateGraphView }).view;
+        const renderer = view.renderer;
         if (!renderer) {
           continue;
         }
@@ -349,17 +382,26 @@ export default class PaperGraphDynamicGraphPlugin extends Plugin {
         }
 
         let state: RendererState;
-        const adapter = new GraphRendererAdapter(renderer, () => {
-          this.scheduleRenderer(state, false);
-        });
+        const adapter = new GraphRendererAdapter(
+          renderer,
+          () => {
+            this.scheduleRenderer(state, false);
+          },
+          type === "graph"
+            ? (args) => this.reduceRendererData(state, args)
+            : undefined,
+        );
         state = {
           adapter,
+          view,
+          viewType: type,
           animationFrame: null,
           forceRefresh: true,
           computationKey: null,
           styles: null,
           appliedKey: null,
           appliedGeneration: -1,
+          reductionStats: null,
         };
         adapter.hook();
         this.renderers.set(renderer, state);
@@ -477,24 +519,64 @@ export default class PaperGraphDynamicGraphPlugin extends Plugin {
     state.appliedGeneration = state.adapter.generation;
   }
 
+  private reduceRendererData(
+    state: RendererState,
+    args: unknown[],
+  ): unknown[] {
+    if (!this.settings.enabled || state.viewType !== "graph") {
+      state.reductionStats = null;
+      return args;
+    }
+    const data = args[0];
+    if (!this.isNativeGraphData(data)) {
+      return args;
+    }
+    const paperMap = new Map<string, VisiblePaper>();
+    for (const path of Object.keys(data.nodes ?? {})) {
+      const paper = this.paperForPath(path);
+      if (paper) {
+        paperMap.set(path, paper);
+      }
+    }
+    const result = reduceGraphData(
+      data,
+      paperMap,
+      this.settings.referenceFilter,
+    );
+    state.reductionStats = result.stats;
+    queueMicrotask(() => this.updateStatusBar());
+    return [result.data, ...args.slice(1)];
+  }
+
+  private isNativeGraphData(value: unknown): value is NativeGraphData {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      return false;
+    }
+    const nodes = (value as NativeGraphData).nodes;
+    return (
+      nodes === undefined ||
+      (typeof nodes === "object" && nodes !== null && !Array.isArray(nodes))
+    );
+  }
+
   private visiblePapers(paths: Iterable<string>): VisiblePaper[] {
     const papers: VisiblePaper[] = [];
     for (const path of paths) {
-      const status = this.paperStatus(path);
-      if (status !== null) {
-        papers.push({ path, status });
+      const paper = this.paperForPath(path);
+      if (paper !== null) {
+        papers.push(paper);
       }
     }
     return papers;
   }
 
-  private paperStatus(path: string): PaperStatus | null {
-    if (this.paperStatuses.has(path)) {
-      return this.paperStatuses.get(path) ?? null;
+  private paperForPath(path: string): VisiblePaper | null {
+    if (this.paperMetadata.has(path)) {
+      return this.paperMetadata.get(path) ?? null;
     }
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) {
-      this.paperStatuses.set(path, null);
+      this.paperMetadata.set(path, null);
       return null;
     }
     const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
@@ -502,8 +584,20 @@ export default class PaperGraphDynamicGraphPlugin extends Plugin {
       frontmatter?.type === "paper" && this.isPaperStatus(frontmatter.status)
         ? frontmatter.status
         : null;
-    this.paperStatuses.set(path, status);
-    return status;
+    if (status === null) {
+      this.paperMetadata.set(path, null);
+      return null;
+    }
+    const rawCitationCount = frontmatter?.citation_count;
+    const citationCount =
+      typeof rawCitationCount === "number" &&
+      Number.isFinite(rawCitationCount) &&
+      rawCitationCount >= 0
+        ? Math.floor(rawCitationCount)
+        : null;
+    const paper = { path, status, citationCount };
+    this.paperMetadata.set(path, paper);
+    return paper;
   }
 
   private isPaperStatus(value: unknown): value is PaperStatus {
@@ -511,9 +605,9 @@ export default class PaperGraphDynamicGraphPlugin extends Plugin {
   }
 
   private handleMetadataChanged(file: TFile): void {
-    const previous = this.paperStatuses.get(file.path);
-    this.paperStatuses.delete(file.path);
-    const current = this.paperStatus(file.path);
+    const previous = this.paperMetadata.get(file.path);
+    this.paperMetadata.delete(file.path);
+    const current = this.paperForPath(file.path);
     if ((previous !== undefined && previous !== null) || current !== null) {
       this.pendingPaperResolution = true;
       this.invalidateGraphMetrics();
@@ -521,12 +615,12 @@ export default class PaperGraphDynamicGraphPlugin extends Plugin {
   }
 
   private handleRename(file: TAbstractFile, oldPath: string): void {
-    const previous = this.paperStatuses.get(oldPath);
-    this.paperStatuses.delete(oldPath);
-    this.paperStatuses.delete(file.path);
+    const previous = this.paperMetadata.get(oldPath);
+    this.paperMetadata.delete(oldPath);
+    this.paperMetadata.delete(file.path);
     if (
       (previous !== undefined && previous !== null) ||
-      this.paperStatus(file.path) !== null
+      this.paperForPath(file.path) !== null
     ) {
       this.pendingPaperResolution = true;
       this.invalidateGraphMetrics();
@@ -534,8 +628,8 @@ export default class PaperGraphDynamicGraphPlugin extends Plugin {
   }
 
   private handleDelete(file: TAbstractFile): void {
-    const previous = this.paperStatuses.get(file.path);
-    this.paperStatuses.delete(file.path);
+    const previous = this.paperMetadata.get(file.path);
+    this.paperMetadata.delete(file.path);
     if (previous !== undefined && previous !== null) {
       this.pendingPaperResolution = true;
       this.invalidateGraphMetrics();
@@ -550,15 +644,24 @@ export default class PaperGraphDynamicGraphPlugin extends Plugin {
     }
     this.metadataTimer = window.setTimeout(() => {
       this.metadataTimer = null;
+      this.rebuildGlobalGraphs();
       this.refreshAll(false);
     }, METADATA_DEBOUNCE_MS);
+  }
+
+  private rebuildGlobalGraphs(): void {
+    for (const state of this.renderers.values()) {
+      if (state.viewType === "graph") {
+        state.view.dataEngine?.render?.();
+      }
+    }
   }
 
   private captureCurrentGraphOptions(): NativeGraphOptions | null {
     const context = this.findGraphContext();
     const options = context?.view.dataEngine?.getOptions?.();
     if (!options) {
-      new Notice("Global Graph View를 먼저 열어주세요.");
+      new Notice("Open Global Graph View first.");
       return null;
     }
     return cloneGraphOptions(options);
@@ -597,25 +700,16 @@ export default class PaperGraphDynamicGraphPlugin extends Plugin {
     );
     if (this.settings.activePresetId === id) {
       this.settings.activePresetId = null;
+      this.presetDirty = false;
     }
     this.invalidatePresetCache(id);
     await this.saveData(this.settings);
     this.updateStatusBar();
-    new Notice(`그래프 프리셋 삭제: ${preset.name}`);
-  }
-
-  private updateActivePresetVisualization(): void {
-    const preset = this.activePreset();
-    if (!preset) {
-      return;
-    }
-    preset.visualization = visualizationFromSettings(this.settings);
-    preset.updatedAt = new Date().toISOString();
-    this.invalidatePresetCache(preset.id);
+    new Notice(`Graph preset deleted: ${preset.name}`);
   }
 
   private invalidatePresetCache(_id: string): void {
-    // 캐시 수가 작으므로 prefix 탐색 대신 전체 파생 캐시를 비운다.
+    // The cache is intentionally small, so a full derived-cache reset is cheaper.
     this.styleCache.clear();
     for (const state of this.renderers.values()) {
       state.computationKey = null;
@@ -625,19 +719,237 @@ export default class PaperGraphDynamicGraphPlugin extends Plugin {
   }
 
   private createStatusBarButton(): void {
-    this.statusBarButton = this.addStatusBarItem();
-    this.statusBarButton.addClass("papergraph-preset-status");
-    this.statusBarButton.onClickEvent(() => this.openPresetPicker());
+    this.statusBarContainer = this.addStatusBarItem();
+    this.statusBarContainer.addClass("papergraph-toolbar");
+    this.statusBarContainer.empty();
+    this.presetButton = this.statusBarContainer.createEl("button", {
+      cls: "papergraph-toolbar-button",
+      attr: { type: "button" },
+    });
+    this.filterButton = this.statusBarContainer.createEl("button", {
+      cls: "papergraph-toolbar-button",
+      attr: { type: "button" },
+    });
+    this.statsButton = this.statusBarContainer.createEl("button", {
+      cls: "papergraph-toolbar-button",
+      attr: { type: "button" },
+    });
+    this.presetButton.onClickEvent((event) => this.showPresetMenu(event));
+    this.filterButton.onClickEvent((event) =>
+      this.showReferenceFilterMenu(event),
+    );
+    this.statsButton.onClickEvent(() => this.openStats());
     this.updateStatusBar();
   }
 
   private updateStatusBar(): void {
-    if (!this.statusBarButton) {
+    if (!this.presetButton || !this.filterButton || !this.statsButton) {
       return;
     }
-    const name = this.activePreset()?.name ?? "프리셋 없음";
-    this.statusBarButton.setText(`PaperGraph: ${name}`);
-    this.statusBarButton.setAttr("aria-label", "PaperGraph 그래프 프리셋 전환");
+    const name = this.activePreset()?.name ?? "No preset";
+    this.presetButton.setText(`📚 ${name}${this.presetDirty ? " *" : ""} ▾`);
+    this.presetButton.setAttr("aria-label", "Switch or manage graph presets");
+
+    this.filterButton.setText(
+      `🔎 ${this.referenceFilterLabel(this.settings.referenceFilter)} ▾`,
+    );
+    this.filterButton.setAttr("aria-label", "Change reference filter");
+
+    const stats = this.currentReductionStats();
+    this.statsButton.setText(
+      stats
+        ? `📊 ${stats.visibleNodes.toLocaleString()} / ${stats.totalNodes.toLocaleString()} · ${stats.hiddenReferences.toLocaleString()} hidden`
+        : "📊 Open Global Graph",
+    );
+    this.statsButton.setAttr("aria-label", "Show current graph statistics");
+  }
+
+  private showPresetMenu(event: MouseEvent): void {
+    const menu = new Menu();
+    if (this.settings.presets.length === 0) {
+      menu.addItem((item) =>
+        item.setTitle("No saved presets").setDisabled(true),
+      );
+    } else {
+      for (const preset of this.settings.presets) {
+        menu.addItem((item) =>
+          item
+            .setTitle(preset.name)
+            .setChecked(preset.id === this.settings.activePresetId)
+            .onClick(() => void this.applyPreset(preset.id)),
+        );
+      }
+    }
+
+    menu.addSeparator();
+    menu.addItem((item) =>
+      item
+        .setTitle("Save current as new…")
+        .setIcon("plus")
+        .onClick(() => new PresetNameModal(this.app, this, "save").open()),
+    );
+    const active = this.activePreset();
+    menu.addItem((item) =>
+      item
+        .setTitle("Update active preset")
+        .setIcon("save")
+        .setDisabled(active === null)
+        .onClick(() => void this.updateActivePreset()),
+    );
+    menu.addItem((item) =>
+      item
+        .setTitle("Restore active preset")
+        .setIcon("rotate-ccw")
+        .setDisabled(active === null)
+        .onClick(() => {
+          if (active) {
+            void this.applyPreset(active.id);
+          }
+        }),
+    );
+    menu.addItem((item) =>
+      item
+        .setTitle("Rename active…")
+        .setIcon("pencil")
+        .setDisabled(active === null)
+        .onClick(() => new PresetNameModal(this.app, this, "rename").open()),
+    );
+    menu.addItem((item) =>
+      item
+        .setTitle("Duplicate active…")
+        .setIcon("copy")
+        .setDisabled(active === null)
+        .onClick(() =>
+          new PresetNameModal(this.app, this, "duplicate").open(),
+        ),
+    );
+    menu.addItem((item) =>
+      item
+        .setTitle("Delete active…")
+        .setIcon("trash")
+        .setDisabled(active === null)
+        .onClick(() => this.confirmDeleteActivePreset()),
+    );
+    menu.showAtMouseEvent(event);
+  }
+
+  private showReferenceFilterMenu(event: MouseEvent): void {
+    const menu = new Menu();
+    const choices: Array<{
+      mode: ReferenceFilterMode;
+      title: string;
+    }> = [
+      { mode: "all", title: "All references" },
+      { mode: "library", title: "Shared in library" },
+      { mode: "global", title: "Global citations" },
+    ];
+    for (const choice of choices) {
+      menu.addItem((item) =>
+        item
+          .setTitle(choice.title)
+          .setChecked(this.settings.referenceFilter.mode === choice.mode)
+          .onClick(() => {
+            void this.updateReferenceFilter({
+              ...this.settings.referenceFilter,
+              mode: choice.mode,
+            });
+          }),
+      );
+    }
+    menu.addSeparator();
+    menu.addItem((item) =>
+      item
+        .setTitle("Details…")
+        .setIcon("sliders-horizontal")
+        .onClick(() => new ReferenceFilterModal(this.app, this).open()),
+    );
+    menu.showAtMouseEvent(event);
+  }
+
+  private referenceFilterLabel(filter: ReferenceFilter): string {
+    if (filter.mode === "library") {
+      return `Shared · ${filter.libraryMinimum}+`;
+    }
+    if (filter.mode === "global") {
+      return `Global cites · ${filter.globalMinimum}+`;
+    }
+    return "All references";
+  }
+
+  async updateReferenceFilter(filter: ReferenceFilter): Promise<void> {
+    this.settings.referenceFilter = normalizeReferenceFilter(
+      filter,
+      this.settings.referenceFilter,
+    );
+    this.presetDirty = this.settings.activePresetId !== null;
+    this.invalidatePresetCache(this.settings.activePresetId ?? "ad-hoc");
+    await this.saveData(this.settings);
+    this.updateStatusBar();
+    this.rebuildGlobalGraphs();
+    this.refreshAll(true);
+  }
+
+  async renameActivePreset(name: string): Promise<void> {
+    const preset = this.activePreset();
+    if (!preset) {
+      new Notice("No active PaperGraph preset to rename.");
+      return;
+    }
+    preset.name = name.trim();
+    preset.updatedAt = new Date().toISOString();
+    await this.saveData(this.settings);
+    this.updateStatusBar();
+    new Notice(`Graph preset renamed: ${preset.name}`);
+  }
+
+  async duplicateActivePreset(name: string): Promise<void> {
+    const preset = this.activePreset();
+    if (!preset) {
+      new Notice("No active PaperGraph preset to duplicate.");
+      return;
+    }
+    const now = new Date().toISOString();
+    const duplicate: GraphPreset = {
+      id: crypto.randomUUID(),
+      name: name.trim(),
+      options: cloneGraphOptions(preset.options),
+      visualization: {
+        ...preset.visualization,
+        referenceFilter: { ...preset.visualization.referenceFilter },
+      },
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.settings.presets.push(duplicate);
+    await this.saveData(this.settings);
+    await this.applyPreset(duplicate.id, false);
+    new Notice(`Graph preset duplicated: ${duplicate.name}`);
+  }
+
+  private currentReductionStats(): GraphReductionStats | null {
+    const renderer = this.findGraphContext()?.view.renderer;
+    if (renderer) {
+      return this.renderers.get(renderer)?.reductionStats ?? null;
+    }
+    for (const state of this.renderers.values()) {
+      if (state.viewType === "graph" && state.reductionStats) {
+        return state.reductionStats;
+      }
+    }
+    return null;
+  }
+
+  private openStats(): void {
+    const stats = this.currentReductionStats();
+    if (!stats) {
+      new Notice("Open Global Graph View to calculate statistics.");
+      return;
+    }
+    new GraphStatsModal(
+      this.app,
+      stats,
+      this.settings.referenceFilter,
+    ).open();
   }
 
   private warnAboutConflictingPlugins(): void {
@@ -648,13 +960,13 @@ export default class PaperGraphDynamicGraphPlugin extends Plugin {
       manager?.enabledPlugins?.has("custom-node-size")
     ) {
       new Notice(
-        "PaperGraph Dynamic Graph: Custom Node Size를 비활성화해야 필터 기준 크기가 적용됩니다.",
+        "PaperGraph Dynamic Graph: disable Custom Node Size to apply PaperGraph node sizes.",
         10000,
       );
     }
     if (manager?.enabledPlugins?.has("graph-presets")) {
       new Notice(
-        "PaperGraph가 Graph Presets 설정을 가져왔습니다. 중복 적용을 막으려면 Graph Presets를 비활성화하세요.",
+        "PaperGraph imported Graph Presets settings. Disable Graph Presets to avoid duplicate preset handling.",
         10000,
       );
     }
@@ -687,9 +999,15 @@ export default class PaperGraphDynamicGraphPlugin extends Plugin {
       window.clearTimeout(this.metadataTimer);
       this.metadataTimer = null;
     }
-    for (const state of this.renderers.values()) {
+    const states = [...this.renderers.values()];
+    for (const state of states) {
       this.cancelRendererFrame(state);
       state.adapter.restoreAll();
+    }
+    for (const state of states) {
+      if (state.viewType === "graph") {
+        state.view.dataEngine?.render?.();
+      }
     }
     this.renderers.clear();
     this.styleCache.clear();
@@ -702,7 +1020,7 @@ class PresetPickerModal extends SuggestModal<GraphPreset> {
     private readonly plugin: PaperGraphDynamicGraphPlugin,
   ) {
     super(app);
-    this.setPlaceholder("PaperGraph 프리셋 선택");
+    this.setPlaceholder("Switch PaperGraph preset");
   }
 
   getSuggestions(query: string): GraphPreset[] {
@@ -721,23 +1039,42 @@ class PresetPickerModal extends SuggestModal<GraphPreset> {
   }
 }
 
+type PresetNameAction = "save" | "rename" | "duplicate";
+
 class PresetNameModal extends Modal {
   private name = "";
 
   constructor(
     app: App,
     private readonly plugin: PaperGraphDynamicGraphPlugin,
+    private readonly action: PresetNameAction = "save",
   ) {
     super(app);
   }
 
   onOpen(): void {
-    this.setTitle("현재 Graph View를 프리셋으로 저장");
+    const active = this.plugin.settings.presets.find(
+      (preset) => preset.id === this.plugin.settings.activePresetId,
+    );
+    this.name =
+      this.action === "rename"
+        ? (active?.name ?? "")
+        : this.action === "duplicate"
+          ? `${active?.name ?? "Preset"} copy`
+          : "";
+    this.setTitle(
+      this.action === "save"
+        ? "Save Graph View as preset"
+        : this.action === "rename"
+          ? "Rename active preset"
+          : "Duplicate active preset",
+    );
     new Setting(this.contentEl)
-      .setName("프리셋 이름")
+      .setName("Preset name")
       .addText((text) =>
         text
-          .setPlaceholder("예: Gaussian Splatting")
+          .setPlaceholder("e.g. Gaussian Splatting")
+          .setValue(this.name)
           .onChange((value) => {
             this.name = value;
           }),
@@ -745,15 +1082,27 @@ class PresetNameModal extends Modal {
     new Setting(this.contentEl).addButton((button) =>
       button
         .setCta()
-        .setButtonText("저장")
+        .setButtonText(
+          this.action === "save"
+            ? "Save"
+            : this.action === "rename"
+              ? "Rename"
+              : "Duplicate",
+        )
         .onClick(() => {
           const name = this.name.trim();
           if (!name) {
-            new Notice("프리셋 이름을 입력하세요.");
+            new Notice("Enter a preset name.");
             return;
           }
           this.close();
-          void this.plugin.saveCurrentPreset(name);
+          if (this.action === "rename") {
+            void this.plugin.renameActivePreset(name);
+          } else if (this.action === "duplicate") {
+            void this.plugin.duplicateActivePreset(name);
+          } else {
+            void this.plugin.saveCurrentPreset(name);
+          }
         }),
     );
   }
@@ -773,23 +1122,211 @@ class DeletePresetModal extends Modal {
   }
 
   onOpen(): void {
-    this.setTitle("그래프 프리셋 삭제");
+    this.setTitle("Delete graph preset");
     this.contentEl.createEl("p", {
-      text: `"${this.presetName}" 프리셋을 삭제하시겠습니까?`,
+      text: `Delete the "${this.presetName}" preset?`,
     });
     new Setting(this.contentEl)
       .addButton((button) =>
-        button.setButtonText("취소").onClick(() => this.close()),
+        button.setButtonText("Cancel").onClick(() => this.close()),
       )
       .addButton((button) =>
         button
           .setWarning()
-          .setButtonText("삭제")
+          .setButtonText("Delete")
           .onClick(() => {
             this.close();
             this.onConfirm();
           }),
       );
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+  }
+}
+
+class ReferenceFilterModal extends Modal {
+  private filter: ReferenceFilter;
+  private readonly radioName = `papergraph-reference-${crypto.randomUUID()}`;
+
+  constructor(
+    app: App,
+    private readonly plugin: PaperGraphDynamicGraphPlugin,
+  ) {
+    super(app);
+    this.filter = { ...plugin.settings.referenceFilter };
+  }
+
+  onOpen(): void {
+    this.render();
+  }
+
+  private render(): void {
+    this.contentEl.empty();
+    this.setTitle("Reference filter details");
+    this.contentEl.createEl("p", {
+      text: "Read and interest papers are always shown. The filter only removes reference papers.",
+    });
+
+    const modes: Array<{
+      mode: ReferenceFilterMode;
+      label: string;
+      description: string;
+    }> = [
+      {
+        mode: "all",
+        label: "All references",
+        description: "Show every reference in the current native Graph filter.",
+      },
+      {
+        mode: "library",
+        label: "Shared in library",
+        description:
+          "Count citations from currently filtered read and interest papers.",
+      },
+      {
+        mode: "global",
+        label: "Global citations",
+        description: "Use the paper's citation_count frontmatter value.",
+      },
+    ];
+    const modeGroup = this.contentEl.createDiv("papergraph-radio-group");
+    for (const choice of modes) {
+      const label = modeGroup.createEl("label");
+      const input = label.createEl("input", {
+        attr: {
+          type: "radio",
+          name: this.radioName,
+          value: choice.mode,
+        },
+      });
+      input.checked = this.filter.mode === choice.mode;
+      input.addEventListener("change", () => {
+        this.filter.mode = choice.mode;
+        this.render();
+      });
+      const text = label.createSpan();
+      text.createEl("strong", { text: choice.label });
+      text.createEl("small", { text: choice.description });
+    }
+
+    if (this.filter.mode === "library") {
+      new Setting(this.contentEl)
+        .setName("Minimum library papers")
+        .setDesc("Keep references cited by at least this many read or interest papers.")
+        .addText((text) => {
+          text.inputEl.type = "number";
+          text.inputEl.min = "0";
+          text
+            .setValue(String(this.filter.libraryMinimum))
+            .onChange((value) => {
+              const parsed = Number(value);
+              if (Number.isFinite(parsed)) {
+                this.filter.libraryMinimum = parsed;
+              }
+            });
+        });
+    } else if (this.filter.mode === "global") {
+      new Setting(this.contentEl)
+        .setName("Minimum global citations")
+        .setDesc("Keep papers with at least this citation_count value.")
+        .addText((text) => {
+          text.inputEl.type = "number";
+          text.inputEl.min = "0";
+          text
+            .setValue(String(this.filter.globalMinimum))
+            .onChange((value) => {
+              const parsed = Number(value);
+              if (Number.isFinite(parsed)) {
+                this.filter.globalMinimum = parsed;
+              }
+            });
+        });
+      new Setting(this.contentEl)
+        .setName("Keep unknown citation counts")
+        .setDesc("Keep references whose citation_count is null or missing.")
+        .addToggle((toggle) =>
+          toggle
+            .setValue(this.filter.keepUnknownGlobalCitations)
+            .onChange((value) => {
+              this.filter.keepUnknownGlobalCitations = value;
+            }),
+        );
+    }
+
+    new Setting(this.contentEl)
+      .addButton((button) =>
+        button.setButtonText("Cancel").onClick(() => this.close()),
+      )
+      .addButton((button) =>
+        button
+          .setCta()
+          .setButtonText("Save")
+          .onClick(() => {
+            this.close();
+            void this.plugin.updateReferenceFilter(this.filter);
+          }),
+      );
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+  }
+}
+
+class GraphStatsModal extends Modal {
+  constructor(
+    app: App,
+    private readonly stats: GraphReductionStats,
+    private readonly filter: ReferenceFilter,
+  ) {
+    super(app);
+  }
+
+  onOpen(): void {
+    this.setTitle("Current Graph statistics");
+    const rows: Array<[string, string]> = [
+      ["Reference mode", this.filter.mode],
+      ["Visible nodes", this.stats.visibleNodes.toLocaleString()],
+      ["Native filtered nodes", this.stats.totalNodes.toLocaleString()],
+      ["Hidden references", this.stats.hiddenReferences.toLocaleString()],
+      ["Visible edges", this.stats.visibleEdges.toLocaleString()],
+      ["Read papers", this.stats.readPapers.toLocaleString()],
+      ["Interest papers", this.stats.interestPapers.toLocaleString()],
+      ["Reference papers", this.stats.referencePapers.toLocaleString()],
+      [
+        "Unknown global citations",
+        this.stats.unknownGlobalCitationReferences.toLocaleString(),
+      ],
+    ];
+    const table = this.contentEl.createEl("table", {
+      cls: "papergraph-stats-table",
+    });
+    const body = table.createEl("tbody");
+    for (const [label, value] of rows) {
+      const row = body.createEl("tr");
+      row.createEl("th", { text: label });
+      row.createEl("td", { text: value });
+    }
+
+    this.contentEl.createEl("h3", {
+      text: "Shared-in-library distribution",
+    });
+    const distribution = Object.entries(
+      this.stats.libraryCountDistribution,
+    ).sort(([left], [right]) => Number(left) - Number(right));
+    this.contentEl.createEl("p", {
+      text:
+        distribution.length === 0
+          ? "No reference papers in the current native Graph filter."
+          : distribution
+              .map(
+                ([count, papers]) =>
+                  `${count} source${count === "1" ? "" : "s"}: ${papers.toLocaleString()}`,
+              )
+              .join(" · "),
+    });
   }
 
   onClose(): void {
@@ -810,8 +1347,8 @@ class DynamicGraphSettingTab extends PluginSettingTab {
     containerEl.empty();
 
     new Setting(containerEl)
-      .setName("동적 부분 그래프 지표")
-      .setDesc("현재 Graph View에 표시된 논문만으로 크기와 색상을 계산합니다.")
+      .setName("Dynamic visible-graph metrics")
+      .setDesc("Calculate PaperGraph size and color from the current Graph result.")
       .addToggle((toggle) =>
         toggle
           .setValue(this.plugin.settings.enabled)
@@ -824,10 +1361,10 @@ class DynamicGraphSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("활성 그래프 프리셋")
-      .setDesc("필터·표시·force 옵션과 PaperGraph 시각화 설정을 함께 적용합니다.")
+      .setName("Active graph preset")
+      .setDesc("Switch native filter, display, force, and PaperGraph settings.")
       .addDropdown((dropdown) => {
-        dropdown.addOption("", "선택 안 함");
+        dropdown.addOption("", "No preset");
         for (const preset of this.plugin.settings.presets) {
           dropdown.addOption(preset.id, preset.name);
         }
@@ -841,7 +1378,7 @@ class DynamicGraphSettingTab extends PluginSettingTab {
       });
 
     new Setting(containerEl)
-      .setName("시작 시 활성 프리셋 복원")
+      .setName("Restore active preset on startup")
       .addToggle((toggle) =>
         toggle
           .setValue(this.plugin.settings.restorePresetOnStartup)
@@ -854,8 +1391,8 @@ class DynamicGraphSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("노드 크기 적용")
-      .setDesc("reference는 보이는 백링크 순위, read와 interest는 고정 크기를 사용합니다.")
+      .setName("Apply node size")
+      .setDesc("References use visible library rank; read and interest stay fixed.")
       .addToggle((toggle) =>
         toggle
           .setValue(this.plugin.settings.applySize)
@@ -868,8 +1405,8 @@ class DynamicGraphSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("노드 색상 적용")
-      .setDesc("PaperGraph 논문 노드에서는 Obsidian Graph 색상 그룹보다 우선합니다.")
+      .setName("Apply node color")
+      .setDesc("PaperGraph colors override native Graph groups for paper nodes.")
       .addToggle((toggle) =>
         toggle
           .setValue(this.plugin.settings.applyColor)
@@ -882,8 +1419,8 @@ class DynamicGraphSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("프리셋 계산 캐시 수")
-      .setDesc("최근 사용한 프리셋의 계산 결과만 메모리에 보관합니다.")
+      .setName("Preset metric cache")
+      .setDesc("Keep only the most recent calculated preset results in memory.")
       .addSlider((slider) =>
         slider
           .setLimits(1, 20, 1)
@@ -898,15 +1435,37 @@ class DynamicGraphSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("현재 Graph View 저장")
-      .setDesc("노드 위치를 제외한 필터·표시·force 옵션을 저장합니다.")
+      .setName("Reference filter")
+      .setDesc("Read and interest papers are always kept.")
+      .addDropdown((dropdown) =>
+        dropdown
+          .addOption("all", "All references")
+          .addOption("library", "Shared in library")
+          .addOption("global", "Global citations")
+          .setValue(this.plugin.settings.referenceFilter.mode)
+          .onChange((mode) =>
+            this.plugin.updateReferenceFilter({
+              ...this.plugin.settings.referenceFilter,
+              mode: mode as ReferenceFilterMode,
+            }),
+          ),
+      )
       .addButton((button) =>
-        button.setButtonText("새 프리셋").onClick(() => {
+        button.setButtonText("Details…").onClick(() => {
+          new ReferenceFilterModal(this.app, this.plugin).open();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName("Save current Graph View")
+      .setDesc("Save filter, display, force, and PaperGraph settings without positions.")
+      .addButton((button) =>
+        button.setButtonText("New preset").onClick(() => {
           new PresetNameModal(this.app, this.plugin).open();
         }),
       )
       .addButton((button) =>
-        button.setButtonText("활성 프리셋 업데이트").onClick(() => {
+        button.setButtonText("Update active").onClick(() => {
           void this.plugin.updateActivePreset();
         }),
       );
