@@ -5,6 +5,7 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
+from papergraph import removal
 from papergraph.cli import main
 from papergraph.papers_source import (
     PaperEntry,
@@ -238,6 +239,56 @@ class RemovalTests(unittest.TestCase):
             self.graph.apply_removal(plan)
 
         self.assertIsNotNone(self.graph.repository.get(target["id"]))
+
+    def test_removal_plan_builds_identity_index_once(self):
+        documents = [
+            self.document(
+                f"10.1000/root-{index:04d}",
+                f"Root {index:04d}",
+                status="read",
+            )
+            for index in range(200)
+        ]
+        entries = [
+            PaperEntry(
+                document["display_name"],
+                "doi",
+                document["ids"]["doi"],
+                "read",
+            )
+            for document in documents
+        ]
+
+        with patch(
+            "papergraph.removal.identity_keys",
+            wraps=removal.identity_keys,
+        ) as identity_keys:
+            plan = removal.build_removal_plan(
+                documents,
+                entries,
+                "doi:10.1000/root-0000",
+            )
+
+        self.assertEqual(plan.target_id, "doi:10.1000/root-0000")
+        self.assertLessEqual(identity_keys.call_count, len(documents) + 1)
+
+    def test_removal_plan_still_rejects_duplicate_identity(self):
+        first = self.document("10.1000/duplicate", "First", status="read")
+        second = self.document("10.1000/duplicate", "Second", status="read")
+
+        with self.assertRaisesRegex(ValueError, "동일 식별자"):
+            removal.build_removal_plan(
+                [first, second],
+                [
+                    PaperEntry(
+                        "First",
+                        "doi",
+                        "10.1000/duplicate",
+                        "read",
+                    )
+                ],
+                "doi:10.1000/duplicate",
+            )
 
 
 if __name__ == "__main__":

@@ -40,10 +40,20 @@ class RemovalPlan:
         return [value for value in self.removed_ids if value != self.target_id]
 
 
+def _index_by_identity(
+    documents: list[dict[str, Any]],
+) -> dict[str, list[dict[str, Any]]]:
+    index: dict[str, list[dict[str, Any]]] = {}
+    for document in documents:
+        for identity in identity_keys(document):
+            index.setdefault(identity, []).append(document)
+    return index
+
+
 def _find_by_identity(
-    documents: list[dict[str, Any]], identity: str
+    index: dict[str, list[dict[str, Any]]], identity: str
 ) -> dict[str, Any]:
-    matches = [document for document in documents if identity in identity_keys(document)]
+    matches = index.get(identity, [])
     if not matches:
         raise ValueError(f"저장된 논문을 찾을 수 없습니다: {identity}")
     if len(matches) > 1:
@@ -68,7 +78,8 @@ def build_removal_plan(
     entries: list[PaperEntry],
     target_identity: str,
 ) -> RemovalPlan:
-    target = _find_by_identity(documents, target_identity)
+    identity_index = _index_by_identity(documents)
+    target = _find_by_identity(identity_index, target_identity)
     target_keys = identity_keys(target)
     listed_keys = {f"{entry.kind}:{entry.value}" for entry in entries}
     if target.get("status") not in ROOT_STATUSES or not target_keys & listed_keys:
@@ -86,7 +97,7 @@ def build_removal_plan(
     by_id = {document["id"]: document for document in documents}
     for entry in remaining_entries:
         root = _find_by_identity(
-            documents, f"{entry.kind}:{entry.value}"
+            identity_index, f"{entry.kind}:{entry.value}"
         )
         remaining_root_statuses[root["id"]] = entry.status
     remaining_root_ids = set(remaining_root_statuses)
