@@ -83,7 +83,7 @@ conda run -n papergraph npm ci --prefix obsidian-plugin/papergraph-dynamic-graph
 bash scripts/install-obsidian-plugin.sh
 ```
 
-Obsidian에서 **Custom Node Size는 비활성화**하고 **PaperGraph Dynamic Graph는 활성화**하세요. Graph Presets와 기본 Graph 필터는 그대로 사용할 수 있습니다. 자세한 계산 기준과 주의사항은 [Graph View 가이드](docs/graph-view.md)를 참고하세요.
+Obsidian에서 **Custom Node Size는 비활성화**하고 **PaperGraph Dynamic Graph는 활성화**하세요. 이 플러그인이 필터 프리셋과 동적 노드 크기·색상을 함께 관리하므로 외부 **Graph Presets는 기존 프리셋 가져오기 확인 후 비활성화**합니다. 자세한 전환 방법과 계산 기준은 [Graph View 가이드](docs/graph-view.md)를 참고하세요.
 
 ## 문서
 

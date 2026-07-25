@@ -31,6 +31,7 @@ export class GraphRendererAdapter {
   private readonly originals = new Map<PrivateGraphNode, OriginalStyle>();
   private readonly originalSetData?: (...args: unknown[]) => unknown;
   private hooked = false;
+  private rebuildGeneration = 0;
 
   constructor(
     readonly renderer: PrivateGraphRenderer,
@@ -47,6 +48,7 @@ export class GraphRendererAdapter {
     const original = this.originalSetData;
     this.renderer.setData = (...args: unknown[]) => {
       const result = original.apply(this.renderer, args);
+      this.rebuildGeneration += 1;
       queueMicrotask(this.onRebuild);
       return result;
     };
@@ -61,13 +63,26 @@ export class GraphRendererAdapter {
     return Array.isArray(raw) ? raw : Object.values(raw);
   }
 
+  get generation(): number {
+    return this.rebuildGeneration;
+  }
+
+  reconcile(nodes: ReadonlyArray<PrivateGraphNode>): void {
+    const current = new Set(nodes);
+    for (const node of this.originals.keys()) {
+      if (!current.has(node)) {
+        this.originals.delete(node);
+      }
+    }
+  }
+
   apply(
     node: PrivateGraphNode,
     size: number,
     color: string,
     applySize: boolean,
     applyColor: boolean,
-  ): void {
+  ): boolean {
     if (!this.originals.has(node)) {
       this.originals.set(node, {
         hadWeight: Object.prototype.hasOwnProperty.call(node, "weight"),
@@ -77,25 +92,35 @@ export class GraphRendererAdapter {
       });
     }
 
+    let changed = false;
     if (applySize) {
-      node.weight = size;
+      if (node.weight !== size) {
+        node.weight = size;
+        changed = true;
+      }
     } else {
-      this.restoreWeight(node);
+      changed = this.restoreWeight(node) || changed;
     }
 
     if (applyColor) {
       const alpha =
         node.color && typeof node.color.a === "number" ? node.color.a : 1;
-      node.color = { a: alpha, rgb: hexToInteger(color) };
+      const rgb = hexToInteger(color);
+      if (node.color?.a !== alpha || node.color?.rgb !== rgb) {
+        node.color = { a: alpha, rgb };
+        changed = true;
+      }
     } else {
-      this.restoreColor(node);
+      changed = this.restoreColor(node) || changed;
     }
+    return changed;
   }
 
-  restoreNode(node: PrivateGraphNode): void {
-    this.restoreWeight(node);
-    this.restoreColor(node);
+  restoreNode(node: PrivateGraphNode): boolean {
+    const weightChanged = this.restoreWeight(node);
+    const colorChanged = this.restoreColor(node);
     this.originals.delete(node);
+    return weightChanged || colorChanged;
   }
 
   restoreAll(): void {
@@ -113,27 +138,41 @@ export class GraphRendererAdapter {
     this.renderer.changed?.();
   }
 
-  private restoreWeight(node: PrivateGraphNode): void {
+  private restoreWeight(node: PrivateGraphNode): boolean {
     const original = this.originals.get(node);
     if (!original) {
-      return;
+      return false;
     }
     if (original.hadWeight) {
+      if (node.weight === original.weight) {
+        return false;
+      }
       node.weight = original.weight;
     } else {
+      if (!Object.prototype.hasOwnProperty.call(node, "weight")) {
+        return false;
+      }
       delete node.weight;
     }
+    return true;
   }
 
-  private restoreColor(node: PrivateGraphNode): void {
+  private restoreColor(node: PrivateGraphNode): boolean {
     const original = this.originals.get(node);
     if (!original) {
-      return;
+      return false;
     }
     if (original.hadColor) {
+      if (node.color === original.color) {
+        return false;
+      }
       node.color = original.color;
     } else {
+      if (!Object.prototype.hasOwnProperty.call(node, "color")) {
+        return false;
+      }
       delete node.color;
     }
+    return true;
   }
 }

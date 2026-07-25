@@ -27,3 +27,45 @@ export interface GraphProfile {
 }
 
 export type ResolvedLinks = Record<string, Record<string, number>>;
+
+export type NativeGraphOptions = Record<string, unknown>;
+
+export interface PresetVisualization {
+  profileId: string;
+  applySize: boolean;
+  applyColor: boolean;
+}
+
+export interface GraphPreset {
+  id: string;
+  name: string;
+  options: NativeGraphOptions;
+  visualization: PresetVisualization;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DynamicGraphSettings {
+  schemaVersion: 2;
+  enabled: boolean;
+  applySize: boolean;
+  applyColor: boolean;
+  profileId: string;
+  presets: GraphPreset[];
+  activePresetId: string | null;
+  restorePresetOnStartup: boolean;
+  legacyPresetsImported: boolean;
+  cacheLimit: number;
+}
+
+export interface LegacyGraphPresetsData {
+  presets?: Array<{
+    id?: unknown;
+    name?: unknown;
+    options?: unknown;
+    createdAt?: unknown;
+    updatedAt?: unknown;
+  }>;
+  activePresetId?: unknown;
+  restoreOnStartup?: unknown;
+}

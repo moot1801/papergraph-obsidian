@@ -1,9 +1,9 @@
 {
   "id": "papergraph-dynamic-graph",
   "name": "PaperGraph Dynamic Graph",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "minAppVersion": "1.4.0",
-  "description": "Recompute PaperGraph node size and color from the currently visible native Graph View subgraph.",
+  "description": "Manage cached native Graph presets and recompute PaperGraph styles from the visible citation subgraph.",
   "author": "PaperGraph",
   "isDesktopOnly": true
 }

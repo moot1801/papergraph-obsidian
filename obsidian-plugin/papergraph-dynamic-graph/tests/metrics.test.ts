@@ -74,3 +74,33 @@ test("read와 interest는 부분 그래프의 백링크 수와 무관하게 고�
   assert.equal(result.styles.get("ref-c.md")?.size, 6);
   assert.equal(result.styles.get("ref-c.md")?.tier, "none");
 });
+
+test("5천 노드와 10만 edge의 표시 그래프를 계산한다", () => {
+  const nodeCount = 5000;
+  const edgesPerNode = 20;
+  const largePapers: VisiblePaper[] = Array.from(
+    { length: nodeCount },
+    (_, index) => ({
+      path: `paper-${index}.md`,
+      status: "reference",
+    }),
+  );
+  const links: ResolvedLinks = {};
+  for (let source = 0; source < nodeCount; source += 1) {
+    links[`paper-${source}.md`] = {};
+    for (let offset = 1; offset <= edgesPerNode; offset += 1) {
+      const target = (source + offset) % nodeCount;
+      links[`paper-${source}.md`][`paper-${target}.md`] = 1;
+    }
+  }
+
+  const result = computeVisibleGraph(
+    largePapers,
+    links,
+    VISIBLE_BACKLINK_PROFILE,
+  );
+
+  assert.equal(result.styles.size, nodeCount);
+  assert.equal(result.edgeCount, nodeCount * edgesPerNode);
+  assert.equal(result.styles.get("paper-0.md")?.backlinkCount, edgesPerNode);
+});
