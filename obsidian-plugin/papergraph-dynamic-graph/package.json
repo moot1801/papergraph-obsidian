@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "node esbuild.config.mjs production",
+    "deploy": "node esbuild.config.mjs production --deploy",
     "dev": "node esbuild.config.mjs",
     "test": "tsx --test tests/*.test.ts",
     "typecheck": "tsc --noEmit"

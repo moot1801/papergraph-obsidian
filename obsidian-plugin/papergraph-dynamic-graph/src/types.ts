@@ -1,4 +1,5 @@
 export type PaperStatus = "read" | "interest" | "reference";
+export type GraphMetric = "visible-backlinks" | "citation-count";
 
 export interface VisiblePaper {
   path: string;
@@ -7,6 +8,8 @@ export interface VisiblePaper {
 }
 
 export interface NodeStyle {
+  metric: GraphMetric;
+  metricValue: number | null;
   backlinkCount: number;
   rankRatio: number;
   tier: string;
@@ -14,7 +17,7 @@ export interface NodeStyle {
   color: string;
 }
 
-export interface GraphProfile {
+export interface VisibleBacklinkGraphProfile {
   id: string;
   metric: "visible-backlinks";
   read: { size: number; color: string };
@@ -26,6 +29,25 @@ export interface GraphProfile {
     tiers: ReadonlyArray<{ name: string; color: string }>;
   };
 }
+
+export interface CitationStatusStyle {
+  unknownColor: string;
+  tiers: ReadonlyArray<{ name: string; color: string }>;
+}
+
+export interface CitationCountGraphProfile {
+  id: string;
+  metric: "citation-count";
+  unknownSize: number;
+  zeroSize: number;
+  minimumSize: number;
+  maximumSize: number;
+  statuses: Record<PaperStatus, CitationStatusStyle>;
+}
+
+export type GraphProfile =
+  | VisibleBacklinkGraphProfile
+  | CitationCountGraphProfile;
 
 export type ResolvedLinks = Record<string, Record<string, number>>;
 

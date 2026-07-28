@@ -62,6 +62,8 @@ Obsidian 기본 검색 필터가 먼저 적용되고, PaperGraph는 그 결과 �
 
 `Details…`에서 minimum을 조정할 수 있습니다. `Global citations`는 `citation_count: null` 또는 속성이 없는 논문을 기본적으로 유지하며, `Keep unknown citation counts`에서 변경할 수 있습니다.
 
+`All references`와 `Shared in library`에서는 현재 표시된 `read`·`interest` 논문의 백링크 순위로 reference 스타일을 계산합니다. `Global citations`에서는 현재 표시된 모든 논문의 `citation_count` 순위로 티어와 색상 강도를, 로그 스케일 값으로 크기를 계산합니다. 상태별 색상 계열은 `read` 초록, `interest` 파랑, `reference` 주황으로 유지됩니다. 인용 수 0은 `none`, 수집되지 않은 값은 `unknown` 티어입니다.
+
 기존 v2 프리셋은 업그레이드 시 `All references`로 변환되어 기존 표시 결과를 보존합니다. 새 설치의 기본 reference 조건은 `Shared in library · 2+`입니다.
 
 reference 축소는 Global Graph에서만 수행합니다. Local Graph는 관계 탐색 용도로 노드를 제거하지 않습니다.

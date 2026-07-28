@@ -17,7 +17,7 @@ import {
   type PrivateGraphRenderer,
 } from "./graph-adapter";
 import { LruCache } from "./lru-cache";
-import { computeVisibleGraph } from "./metrics";
+import { computeCitationGraph, computeVisibleGraph } from "./metrics";
 import {
   cloneGraphOptions,
   DEFAULT_SETTINGS,
@@ -26,7 +26,11 @@ import {
   normalizeSettings,
   visualizationFromSettings,
 } from "./presets";
-import { GRAPH_PROFILES, VISIBLE_BACKLINK_PROFILE } from "./profiles";
+import {
+  CITATION_COUNT_PROFILE,
+  GRAPH_PROFILES,
+  VISIBLE_BACKLINK_PROFILE,
+} from "./profiles";
 import {
   reduceGraphData,
   type GraphReductionStats,
@@ -445,11 +449,20 @@ export default class PaperGraphDynamicGraphPlugin extends Plugin {
     );
     const papers = this.visiblePapers(nodeByPath.keys());
     const visibleSignature = papers
-      .map((paper) => `${paper.path}:${paper.status}`)
+      .map(
+        (paper) =>
+          `${paper.path}:${paper.status}:${paper.citationCount ?? "unknown"}`,
+      )
       .sort()
       .join("|");
-    const profile =
+    const configuredProfile =
       GRAPH_PROFILES.get(this.settings.profileId) ?? VISIBLE_BACKLINK_PROFILE;
+    const profile =
+      this.settings.referenceFilter.mode === "global"
+        ? CITATION_COUNT_PROFILE
+        : configuredProfile.metric === "visible-backlinks"
+          ? configuredProfile
+          : VISIBLE_BACKLINK_PROFILE;
     const visualizationKey = [
       profile.id,
       this.settings.applySize ? "size" : "no-size",
@@ -467,11 +480,14 @@ export default class PaperGraphDynamicGraphPlugin extends Plugin {
     if (force || state.computationKey !== computationKey || styles === null) {
       styles = force ? undefined : this.styleCache.get(cacheKey);
       if (!styles) {
-        styles = computeVisibleGraph(
-          papers,
-          this.app.metadataCache.resolvedLinks as ResolvedLinks,
-          profile,
-        ).styles;
+        styles =
+          profile.metric === "citation-count"
+            ? computeCitationGraph(papers, profile).styles
+            : computeVisibleGraph(
+                papers,
+                this.app.metadataCache.resolvedLinks as ResolvedLinks,
+                profile,
+              ).styles;
         this.styleCache.set(cacheKey, styles);
       }
       state.computationKey = computationKey;
@@ -1392,7 +1408,9 @@ class DynamicGraphSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("Apply node size")
-      .setDesc("References use visible library rank; read and interest stay fixed.")
+      .setDesc(
+        "All/Shared use visible library rank; Global uses citation_count for every paper.",
+      )
       .addToggle((toggle) =>
         toggle
           .setValue(this.plugin.settings.applySize)

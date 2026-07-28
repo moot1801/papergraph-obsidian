@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { computeVisibleGraph } from "../src/metrics";
-import { VISIBLE_BACKLINK_PROFILE } from "../src/profiles";
+import { computeCitationGraph, computeVisibleGraph } from "../src/metrics";
+import {
+  CITATION_COUNT_PROFILE,
+  VISIBLE_BACKLINK_PROFILE,
+} from "../src/profiles";
 import type { ResolvedLinks, VisiblePaper } from "../src/types";
 
 const papers: VisiblePaper[] = [
@@ -73,6 +76,58 @@ test("read와 interest는 부분 그래프의 백링크 수와 무관하게 고�
   assert.equal(result.styles.get("interest.md")?.color, "#2196F3");
   assert.equal(result.styles.get("ref-c.md")?.size, 6);
   assert.equal(result.styles.get("ref-c.md")?.tier, "none");
+});
+
+test("citation metric은 모든 status의 크기와 색상을 자체 인용 수로 계산한다", () => {
+  const result = computeCitationGraph(papers, CITATION_COUNT_PROFILE);
+
+  assert.equal(result.styles.get("read.md")?.metric, "citation-count");
+  assert.equal(result.styles.get("read.md")?.metricValue, 10);
+  assert.equal(result.styles.get("read.md")?.size, 12);
+  assert.equal(result.styles.get("read.md")?.color, "#C8E6C9");
+  assert.equal(result.styles.get("interest.md")?.color, "#BBDEFB");
+  assert.equal(result.styles.get("ref-a.md")?.tier, "low");
+  assert.equal(result.styles.get("ref-b.md")?.tier, "hub");
+  assert.equal(result.styles.get("ref-b.md")?.size, 72);
+  assert.equal(result.styles.get("ref-b.md")?.color, "#BF360C");
+});
+
+test("citation metric은 0과 미상 값을 서로 다른 티어로 구분한다", () => {
+  const result = computeCitationGraph(
+    [
+      { path: "zero.md", status: "reference", citationCount: 0 },
+      { path: "unknown.md", status: "reference", citationCount: null },
+    ],
+    CITATION_COUNT_PROFILE,
+  );
+
+  assert.equal(result.styles.get("zero.md")?.tier, "none");
+  assert.equal(result.styles.get("zero.md")?.size, 6);
+  assert.equal(result.styles.get("unknown.md")?.tier, "unknown");
+  assert.equal(result.styles.get("unknown.md")?.size, 8);
+  assert.notEqual(
+    result.styles.get("zero.md")?.color,
+    result.styles.get("unknown.md")?.color,
+  );
+});
+
+test("citation metric은 동일한 인용 수에 동일한 순위와 티어를 적용한다", () => {
+  const result = computeCitationGraph(
+    [
+      { path: "left.md", status: "read", citationCount: 25 },
+      { path: "right.md", status: "reference", citationCount: 25 },
+      { path: "higher.md", status: "interest", citationCount: 100 },
+    ],
+    CITATION_COUNT_PROFILE,
+  );
+
+  assert.equal(
+    result.styles.get("left.md")?.rankRatio,
+    result.styles.get("right.md")?.rankRatio,
+  );
+  assert.equal(result.styles.get("left.md")?.tier, "base");
+  assert.equal(result.styles.get("right.md")?.tier, "base");
+  assert.equal(result.styles.get("higher.md")?.tier, "hub");
 });
 
 test("5천 노드와 10만 edge의 표시 그래프를 계산한다", () => {
